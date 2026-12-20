@@ -1,0 +1,17 @@
+services:
+  dashboard:
+    image: python:3.12-slim
+    container_name: dashboard
+    restart: unless-stopped
+    working_dir: /app
+    command: python -u /app/server.py
+    environment:
+      - TZ=Europe/Berlin
+      - APP_DIR=/app
+      - DATA_DIR=/data
+      - PORT=8090
+    volumes:
+      - ./:/app:ro
+      - ${HOME}/dashboard-daten:/data
+    ports:
+      - "127.0.0.1:8090:8090"

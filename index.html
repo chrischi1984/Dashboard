@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Dashboard">
+<meta name="theme-color" content="#1a3a9c">
+<title>Dashboard</title>
+<meta name="claude:search" content="Persönliches Heim-Dashboard in Königsblau mit hellblauen Kacheln: Wetter mit 3-Tage-Vorhersage, Motorrad-Check, Wochentermine, To-do-Liste mit Teileliste, Technik-Einkaufsliste, Radio, App-Buttons, Spritpreise und Aktien. Läuft auf einem Raspberry Pi; ohne Server zeigt es Beispieldaten.">
+
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231a3a9c'/%3E%3Crect x='10' y='10' width='20' height='20' rx='4' fill='%23d6e4ff'/%3E%3Crect x='34' y='10' width='20' height='20' rx='4' fill='%23d6e4ff'/%3E%3Crect x='10' y='34' width='44' height='20' rx='4' fill='%23d6e4ff'/%3E%3C/svg%3E">
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%231a3a9c'/%3E%3Crect x='10' y='10' width='20' height='20' rx='4' fill='%23d6e4ff'/%3E%3Crect x='34' y='10' width='20' height='20' rx='4' fill='%23d6e4ff'/%3E%3Crect x='10' y='34' width='44' height='20' rx='4' fill='%23d6e4ff'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#1a3a9c; --bg2:#122c80;
+  --tile:#dbe7ff; --tile2:#c7d8fb; --line:#adc3f0;
+  --ink:#0b1d4d; --mute:#41558a;
+  --gut:#15803d; --gutbg:#cdeed8; --ok:#a16207; --okbg:#fbecc0; --bad:#b91c1c; --badbg:#fbd5d5;
+  --warn:#f59e0b; --accent:#1d4ed8;
+  --r:14px; --gap:14px;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:linear-gradient(160deg,var(--bg) 0%,var(--bg2) 100%) fixed;color:var(--ink);
+  font:16px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh;
+  padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 24px max(12px,env(safe-area-inset-left))}
+@media (min-width:2200px){body{font-size:18px;padding:18px 22px}:root{--gap:18px}}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+header{display:flex;align-items:center;gap:16px;color:#fff;margin:0 2px 12px}
+header .uhr{font-size:2.1em;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.5px}
+header .datum{font-size:1.05em;opacity:.9}
+header .ort{opacity:.75;font-size:.9em}
+header .spacer{flex:1}
+.hbtn{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:10px;padding:7px 12px}
+.hbtn:hover{background:rgba(255,255,255,.24)}
+@media (max-width:600px){header{flex-wrap:wrap;gap:10px}header .uhr{font-size:1.7em}header .datum{font-size:.95em}.demo{order:9;flex-basis:100%;text-align:center}}
+.demo{background:var(--warn);color:#3b2600;border-radius:8px;padding:3px 9px;font-size:.8em;font-weight:600}
+#warnbar{display:none;margin:0 0 var(--gap)}
+#warnbar .w{border-radius:var(--r);padding:10px 14px;margin-bottom:8px;font-weight:600;display:flex;gap:10px;align-items:flex-start;cursor:pointer}
+#warnbar .w small{display:block;font-weight:400;opacity:.9}
+#warnbar .w .txt{display:none;font-weight:400;margin-top:4px}
+#warnbar .w.open .txt{display:block}
+.w-minor,.w-moderate{background:#fde7b0;color:#5a3a00;border:2px solid var(--warn)}
+.w-severe,.w-extreme{background:#fecaca;color:#6b0f0f;border:2px solid #dc2626}
+#grid{display:flex;gap:var(--gap);align-items:flex-start}
+.col{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:var(--gap)}
+.tile{background:var(--tile);border-radius:var(--r);padding:14px 16px;box-shadow:0 2px 10px rgba(0,0,30,.25)}
+.tile h2{margin:0 0 10px;font-size:.82em;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);display:flex;align-items:center;gap:8px}
+.tile h2 .r{margin-left:auto;text-transform:none;letter-spacing:0;font-weight:500}
+.muted{color:var(--mute)}
+.small{font-size:.85em}
+.err{color:var(--bad);font-size:.9em}
+.pc-only{}
+@media (max-width:899px){.pc-only{display:none!important}}
+a{color:var(--accent)}
+.link{background:none;border:0;color:var(--accent);padding:0;text-decoration:underline}
+.chip{display:inline-block;border-radius:999px;padding:2px 9px;font-size:.8em;font-weight:600}
+.chip.gut{background:var(--gutbg);color:var(--gut)}.chip.ok{background:var(--okbg);color:var(--ok)}.chip.bad{background:var(--badbg);color:var(--bad)}
+
+/* Wetter */
+.now{display:flex;align-items:center;gap:14px}
+.now .ico{font-size:3.4em;line-height:1}
+.now .temp{font-size:3em;font-weight:700;line-height:1}
+.now .desc{font-weight:600}
+.facts{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 10px;margin:12px 0 4px;font-size:.88em}
+.facts b{display:block;font-size:1.05em}
+.hours{display:flex;gap:4px;overflow-x:auto;padding:8px 0 4px;scrollbar-width:thin}
+.hour{flex:0 0 auto;min-width:46px;text-align:center;background:var(--tile2);border-radius:10px;padding:5px 3px;font-size:.82em}
+.hour .i{font-size:1.4em}
+.hour .p{color:#1d4ed8;font-size:.85em;min-height:1.1em}
+.days{display:grid;gap:6px;margin-top:8px}
+.day{display:grid;grid-template-columns:4.2em 1.8em 1fr auto;align-items:center;gap:8px;background:var(--tile2);border-radius:10px;padding:6px 10px}
+.day .i{font-size:1.4em}
+.bar{height:7px;border-radius:4px;background:linear-gradient(90deg,#60a5fa,#f59e0b);position:relative}
+.sun{display:flex;gap:16px;margin-top:10px;font-size:.9em;flex-wrap:wrap}
+
+/* Motorrad */
+.moto-today{display:flex;gap:12px;align-items:center;margin-bottom:8px}
+.moto-today .big{font-size:2.3em}
+.moto-today .t{font-weight:700;font-size:1.1em}
+.strip{display:flex;gap:2px;margin:6px 0 2px}
+.strip div{flex:1;height:22px;border-radius:4px;font-size:.66em;display:flex;align-items:flex-end;justify-content:center;color:rgba(0,0,0,.55)}
+.s-gut{background:#4ade80}.s-ok{background:#facc15}.s-bad{background:#f87171}.s-dark{background:#94a3b8}
+.moto-days{display:grid;gap:6px;margin-top:10px}
+.bikes{display:grid;gap:8px;margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.bike{background:var(--tile2);border-radius:10px;padding:8px 10px}
+.bike .top{display:flex;align-items:center;gap:8px;font-weight:700}
+.bike .tuev{margin-left:auto;font-size:.85em;font-weight:600;border-radius:999px;padding:2px 9px;background:#fff;color:var(--mute)}
+.bike .tuev.soon{background:var(--okbg);color:var(--ok)}.bike .tuev.due{background:var(--badbg);color:var(--bad)}
+.bike .it{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:.92em}
+.bike .it span{flex:1}
+.bike .add input{padding:5px 9px}.bike .add .btn{padding:5px 10px}
+.moto-day{display:flex;gap:10px;align-items:center;background:var(--tile2);border-radius:10px;padding:6px 10px}
+.moto-day .d{width:4.2em;font-weight:600}
+
+/* Woche */
+.wday{margin-bottom:10px}
+.wday h3{margin:0 0 4px;font-size:.95em;display:flex;gap:8px;align-items:baseline}
+.wday.today h3{color:var(--accent)}
+.ev{display:flex;gap:10px;align-items:flex-start;background:var(--tile2);border-radius:10px;padding:6px 10px;margin-bottom:4px;border-left:5px solid #3b82f6}
+.ev .tm{min-width:5.6em;font-variant-numeric:tabular-nums;font-weight:600;font-size:.9em}
+.ev .o{font-size:.82em;color:var(--mute)}
+.ev.past{opacity:.5}
+.empty{color:var(--mute);font-size:.88em;padding:2px 0 4px}
+
+/* To-dos */
+.sec{font-weight:700;font-size:.9em;margin:10px 0 6px;display:flex;align-items:center;gap:8px}
+.sec .dot{width:10px;height:10px;border-radius:50%}
+.todo{background:var(--tile2);border-radius:10px;margin-bottom:6px}
+.todo .row{display:flex;align-items:center;gap:8px;padding:7px 8px}
+.todo .ttl{flex:1;cursor:pointer;word-break:break-word}
+.todo.done .ttl{text-decoration:line-through;color:var(--mute)}
+.badge{background:#fff;border-radius:999px;padding:1px 8px;font-size:.78em;font-weight:600;color:var(--mute);white-space:nowrap}
+.badge.open{background:#fde68a;color:#6b4500}
+.ibtn{background:transparent;border:0;padding:3px 5px;border-radius:6px;color:var(--mute);font-size:1em;line-height:1}
+.ibtn:hover{background:rgba(0,0,0,.08);color:var(--ink)}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);flex:0 0 auto}
+.parts{padding:0 10px 8px 36px}
+.part{display:flex;align-items:center;gap:6px;padding:3px 0}
+.part.done span{text-decoration:line-through;color:var(--mute)}
+.part span{flex:1}
+.add{display:flex;gap:6px;margin-top:6px}
+.add input,.add select{flex:1;min-width:0;border:1px solid var(--line);border-radius:9px;padding:7px 10px;background:#fff}
+.add select{flex:0 0 auto}
+.btn{background:var(--accent);color:#fff;border:0;border-radius:9px;padding:7px 12px;font-weight:600}
+.btn.sec2{background:#fff;color:var(--accent);border:1px solid var(--line)}
+.amz{text-decoration:none;font-size:.8em;font-weight:700;background:#ff9900;color:#111;border-radius:6px;padding:2px 7px}
+
+/* Einkauf */
+.grp{font-size:.8em;font-weight:700;color:var(--mute);margin:8px 0 2px;text-transform:uppercase;letter-spacing:.05em}
+
+/* Musik */
+.music{display:grid;grid-template-rows:1fr 1fr;gap:10px}
+.mhalf{background:var(--tile2);border-radius:12px;padding:10px 12px}
+.mhalf .head{display:flex;align-items:center;gap:8px;font-weight:700;margin-bottom:6px}
+.play{width:46px;height:46px;border-radius:50%;border:0;background:var(--accent);color:#fff;font-size:1.2em;flex:0 0 auto}
+.radio-row{display:flex;align-items:center;gap:12px}
+.radio-row .nm{flex:1;min-width:0}
+.radio-row .nm b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.results{max-height:220px;overflow:auto;margin-top:6px}
+.results button{display:block;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 9px;margin-bottom:4px}
+input[type=range]{width:100%;accent-color:var(--accent)}
+
+/* Apps */
+.apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
+.app{display:flex;flex-direction:column;align-items:center;gap:4px;text-decoration:none;color:var(--ink);background:var(--tile2);border-radius:12px;padding:12px 6px;font-weight:600;font-size:.9em;border:0}
+.app .i{font-size:1.8em;line-height:1}
+.app:hover{background:#b6cdf8}
+
+/* Sprit/Aktien */
+.lst .it{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}
+.lst .it:last-child{border-bottom:0}
+.lst .it .n{flex:1;min-width:0}
+.lst .it .n small{display:block;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.star{background:none;border:0;font-size:1.35em;line-height:1;color:#7c8fbf;padding:2px 2px;flex:0 0 auto}
+.star.on{color:#f59e0b}
+.price{font-weight:700;font-variant-numeric:tabular-nums;font-size:1.1em}
+.price sup{font-size:.6em}
+.up{color:var(--gut)}.down{color:var(--bad)}
+
+/* Dialog */
+dialog{border:0;border-radius:16px;padding:0;width:min(640px,94vw);max-height:90vh;color:var(--ink);background:var(--tile)}
+dialog::backdrop{background:rgba(0,10,40,.55)}
+.dlg{padding:18px 20px}
+.dlg h3{margin:0 0 12px}
+.dlg fieldset{border:1px solid var(--line);border-radius:12px;margin:0 0 12px;padding:10px 12px}
+.dlg legend{font-weight:700;padding:0 6px}
+.dlg label{display:block;font-size:.88em;margin:6px 0 2px;color:var(--mute)}
+.dlg input,.dlg select,.dlg textarea{width:100%;border:1px solid var(--line);border-radius:9px;padding:7px 10px;background:#fff}
+.dlg .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dlg .three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.dlg .foot{display:flex;gap:8px;justify-content:flex-end;position:sticky;bottom:0;background:var(--tile);padding:12px 20px;border-top:1px solid var(--line)}
+.hint{font-size:.82em;color:var(--mute);margin-top:4px}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#0b1d4d;color:#fff;padding:9px 16px;border-radius:10px;font-size:.9em;opacity:0;transition:opacity .3s;pointer-events:none;z-index:9}
+.toast.on{opacity:1}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <div class="uhr" id="uhr">--:--</div>
+  </div>
+  <div>
+    <div class="datum" id="datum"></div>
+    <div class="ort" id="ortzeile"></div>
+  </div>
+  <div class="spacer"></div>
+  <span class="demo" id="demo" hidden>Vorschau mit Beispieldaten</span>
+  <button class="hbtn" id="btnNeu" title="Alles neu laden">⟳</button>
+  <button class="hbtn" id="btnCfg" title="Einstellungen">⚙</button>
+</header>
+
+<div id="warnbar"></div>
+<div id="grid"></div>
+
+<!-- Kacheln (werden je nach Bildschirm in Spalten verteilt) -->
+<div id="pool" hidden>
+  <section class="tile" id="t-wetter"><h2>Wetter <span class="r small" id="wetterStand"></span></h2><div id="wetter"><span class="muted">Lade …</span></div></section>
+  <section class="tile" id="t-moto"><h2>🏍️ Motorrad-Check</h2><div id="moto"><span class="muted">Lade …</span></div></section>
+  <section class="tile" id="t-woche"><h2>Termine – nächste 7 Tage <span class="r"><button class="link small" id="kalNeu">jetzt abgleichen</button></span></h2><div id="woche"><span class="muted">Lade …</span></div></section>
+  <section class="tile" id="t-todos"><h2>To-dos</h2><div id="todos"></div>
+    <form class="add" id="todoForm"><input id="todoIn" placeholder="Neues To-do …" autocomplete="off"><select id="todoPrio"><option value="hoch">vorrangig</option><option value="niedrig">nachrangig</option></select><button class="btn">+</button></form>
+  </section>
+  <section class="tile" id="t-einkauf"><h2>🛒 Technik-Einkaufsliste <span class="r"><button class="link small" id="clearBought">Gekaufte entfernen</button></span></h2><div id="einkauf"></div>
+    <form class="add" id="partForm"><input id="partIn" placeholder="Teil ohne Projekt …" autocomplete="off"><button class="btn">+</button></form>
+  </section>
+  <section class="tile" id="t-musik"><h2>Musik</h2>
+    <div class="music">
+      <div class="mhalf"><div class="head">🟢 Spotify</div>
+        <div class="radio-row"><button class="play" id="spotBtn" title="Spotify öffnen">▶</button><div class="nm"><b>Spotify öffnen</b><span class="small muted" id="spotHint">Weiterhören, wo du aufgehört hast</span></div></div>
+      </div>
+      <div class="mhalf"><div class="head">📻 Radio <span class="r" style="margin-left:auto"><button class="link small" id="radioChange">Sender ändern</button></span></div>
+        <div class="radio-row"><button class="play" id="radioBtn">▶</button><div class="nm"><b id="radioName">Kein Sender gewählt</b><span class="small muted" id="radioInfo"></span></div></div>
+        <input type="range" id="radioVol" min="0" max="1" step="0.05" value="0.8" title="Lautstärke">
+        <div id="radioSearch" hidden><form class="add" id="radioForm"><input id="radioQ" placeholder="Sender suchen, z. B. ffn" autocomplete="off"><button class="btn">Suchen</button></form><div class="results" id="radioRes"></div></div>
+        <audio id="audio" preload="none"></audio>
+      </div>
+    </div>
+  </section>
+  <section class="tile" id="t-apps"><h2>Apps</h2><div class="apps" id="apps"></div></section>
+  <section class="tile" id="t-sprit"><h2>⛽ Spritpreise <span class="r small" id="spritSorte"></span></h2><div id="sprit"><span class="muted">Lade …</span></div></section>
+  <section class="tile" id="t-aktien"><h2>📈 Aktien</h2><div id="aktien"><span class="muted">Lade …</span></div></section>
+</div>
+
+<dialog id="cfgDlg"><form method="dialog" id="cfgForm">
+  <div class="dlg">
+    <h3>Einstellungen <span class="small muted" id="cfgVer"></span></h3>
+    <fieldset><legend>Ort fürs Wetter</legend>
+      <div class="three"><div><label>Name</label><input name="ort"></div><div><label>Breitengrad</label><input name="lat" inputmode="decimal"></div><div><label>Längengrad</label><input name="lon" inputmode="decimal"></div></div>
+    </fieldset>
+    <fieldset><legend>iPhone-Kalender (iCloud)</legend>
+      <label>Apple-ID (E-Mail)</label><input name="apple_id" autocomplete="off">
+      <label>App-spezifisches Passwort</label><input name="apple_pw" type="password" autocomplete="new-password" id="applePw">
+      <div class="hint">Erstellen unter account.apple.com → Anmeldung und Sicherheit → App-spezifische Passwörter. Wird nur auf dem Pi gespeichert und nie wieder angezeigt.</div>
+      <div id="kalListe"></div>
+    </fieldset>
+    <fieldset><legend>Motorrad-Check</legend>
+      <label>Motorräder – eins pro Zeile: Name und TÜV (Monat/Jahr)</label><textarea name="motorraeder" rows="2" placeholder="CF Moto 05/2027"></textarea>
+      <div class="hint">Zum Beispiel „CF Moto 05/2027“. Termine im Kalender mit dem Namen im Titel erscheinen automatisch beim Motorrad.</div>
+      <div class="three"><div><label>Mindesttemperatur °C</label><input name="moto_min_temp" type="number"></div><div><label>Max. Böen km/h</label><input name="moto_max_boe" type="number"></div><div><label>Max. Regenrisiko %</label><input name="moto_max_regen_prob" type="number"></div></div>
+    </fieldset>
+    <fieldset><legend>Spritpreise (Tankerkönig)</legend>
+      <label>API-Schlüssel</label><input name="tankerkoenig_key" type="password" autocomplete="off" id="tkKey">
+      <div class="hint">Kostenlos unter onboarding.tankerkoenig.de – kommt per Mail.</div>
+      <div class="two"><div><label>Sorte</label><select name="sprit_sorte"><option value="e5">Super E5</option><option value="e10">Super E10</option><option value="diesel">Diesel</option></select></div><div><label>Umkreis km</label><input name="sprit_radius" type="number"></div></div>
+    </fieldset>
+    <fieldset><legend>Aktien</legend>
+      <label>Eine pro Zeile: Kürzel Name</label><textarea name="aktien" rows="3"></textarea>
+      <div class="hint">Kürzel wie bei Yahoo Finance, z. B. „BEI.DE Beiersdorf“.</div>
+    </fieldset>
+  </div>
+  <div class="foot"><button class="btn sec2" value="cancel" formnovalidate>Abbrechen</button><button class="btn" id="cfgSave" value="save">Speichern</button></div>
+</form></dialog>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const MOBILE = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+const TAGE = ["So","Mo","Di","Mi","Do","Fr","Sa"];
+const TAGE_LANG = ["Sonntag","Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag"];
+const MON = ["Januar","Februar","März","April","Mai","Juni","Juli","August","September","Oktober","November","Dezember"];
+let DEMO = false, CFG = null, STATE = {rev:0,todos:[],teile:[]}, WX = null;
+const open = new Set();
+
+function toast(t){const e=$("#toast");e.textContent=t;e.classList.add("on");clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove("on"),2600);}
+const pad = n => String(n).padStart(2,"0");
+const hm = d => pad(d.getHours())+":"+pad(d.getMinutes());
+const dkey = d => d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+const parseLocal = s => { const [a,b="00:00"] = s.split("T"); const [y,m,d]=a.split("-").map(Number); const [H,M]=b.split(":").map(Number); return new Date(y,m-1,d,H,M); };
+const uid = () => Math.random().toString(36).slice(2,10);
+
+/* ---------------- API ---------------- */
+async function api(path, opts){
+  if (DEMO) return demoApi(path, opts);
+  const r = await fetch(path, opts ? {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(opts)} : undefined);
+  const j = await r.json().catch(()=>({fehler:"Antwort unlesbar"}));
+  if (r.status === 409) { const e = new Error("konflikt"); e.state = j; throw e; }
+  if (!r.ok) throw new Error(j.fehler || ("HTTP "+r.status));
+  return j;
+}
+
+/* ---------------- Layout ---------------- */
+const LAYOUTS = [
+  {min:2200, cols:[["t-wetter","t-moto"],["t-woche"],["t-todos","t-einkauf"],["t-musik","t-apps"],["t-sprit","t-aktien"]]},
+  {min:1400, cols:[["t-wetter","t-moto"],["t-woche","t-sprit"],["t-todos","t-einkauf"],["t-musik","t-apps","t-aktien"]]},
+  {min:900,  cols:[["t-wetter","t-moto","t-sprit","t-aktien"],["t-woche","t-musik"],["t-todos","t-einkauf","t-apps"]]},
+  {min:0,    cols:[["t-wetter","t-moto","t-woche","t-todos","t-einkauf","t-musik","t-apps","t-sprit","t-aktien"]]},
+];
+let curLayout = -1;
+function layout(){
+  const w = window.innerWidth, i = LAYOUTS.findIndex(l => w >= l.min);
+  if (i === curLayout) return; curLayout = i;
+  const grid = $("#grid"), pool = $("#pool");
+  [...grid.querySelectorAll(".tile")].forEach(t => pool.appendChild(t));
+  grid.innerHTML = "";
+  LAYOUTS[i].cols.forEach(ids => { const c = document.createElement("div"); c.className="col"; ids.forEach(id => c.appendChild(document.getElementById(id))); grid.appendChild(c); });
+}
+window.addEventListener("resize", layout);
+
+/* ---------------- Uhr ---------------- */
+function clock(){
+  const d = new Date();
+  $("#uhr").textContent = hm(d);
+  $("#datum").textContent = TAGE_LANG[d.getDay()]+", "+d.getDate()+". "+MON[d.getMonth()]+" "+d.getFullYear();
+  if (CFG) $("#ortzeile").textContent = CFG.ort;
+}
+
+/* ---------------- Wetter ---------------- */
+const WMO = {0:["☀️","Klar"],1:["🌤️","Überwiegend klar"],2:["⛅","Teils bewölkt"],3:["☁️","Bedeckt"],45:["🌫️","Nebel"],48:["🌫️","Reifnebel"],
+51:["🌦️","Leichter Niesel"],53:["🌦️","Niesel"],55:["🌧️","Starker Niesel"],56:["🌧️","Gefrierender Niesel"],57:["🌧️","Gefrierender Niesel"],
+61:["🌦️","Leichter Regen"],63:["🌧️","Regen"],65:["🌧️","Starker Regen"],66:["🌧️","Gefrierender Regen"],67:["🌧️","Gefrierender Regen"],
+71:["🌨️","Leichter Schnee"],73:["🌨️","Schnee"],75:["❄️","Starker Schnee"],77:["🌨️","Schneegriesel"],80:["🌦️","Regenschauer"],81:["🌧️","Regenschauer"],82:["⛈️","Heftige Schauer"],
+85:["🌨️","Schneeschauer"],86:["🌨️","Schneeschauer"],95:["⛈️","Gewitter"],96:["⛈️","Gewitter mit Hagel"],99:["⛈️","Gewitter mit Hagel"]};
+const wmo = (c, day=1) => { const w = WMO[c] || ["❓","–"]; if (!day && (c===0||c===1)) return ["🌙", w[1]]; if(!day && c===2) return ["☁️",w[1]]; return w; };
+const windDir = d => ["N","NO","O","SO","S","SW","W","NW"][Math.round(d/45)%8];
+
+async function loadWeather(force){
+  try {
+    WX = await api("/api/wetter"+(force?"?neu":""));
+    renderWeather(); renderMoto();
+  } catch(e){ $("#wetter").innerHTML = `<div class="err">Wetter nicht erreichbar: ${esc(e.message)}</div>`; $("#moto").innerHTML = ""; }
+}
+function hourIndexNow(){ const now = new Date(); const k = dkey(now)+"T"+pad(now.getHours())+":00"; return WX.hourly.time.indexOf(k); }
+function renderWeather(){
+  const c = WX.current, h = WX.hourly, d = WX.daily;
+  const [ico, txt] = wmo(c.weather_code, c.is_day);
+  const i0 = Math.max(0, hourIndexNow());
+  const todayI = d.time.indexOf(dkey(new Date()));
+  let hours = "";
+  for (let i = i0; i < Math.min(i0+24, h.time.length); i++){
+    const t = parseLocal(h.time[i]); const pp = h.precipitation_probability[i];
+    hours += `<div class="hour"><div>${i===i0?"Jetzt":pad(t.getHours())}</div><div class="i">${wmo(h.weather_code[i],h.is_day[i])[0]}</div><b>${Math.round(h.temperature_2m[i])}°</b><div class="p">${pp>=10?pp+"%":""}</div></div>`;
+  }
+  const tmin = Math.min(...d.temperature_2m_min.slice(todayI)), tmax = Math.max(...d.temperature_2m_max.slice(todayI));
+  let days = "";
+  for (let k = todayI; k < Math.min(todayI+4, d.time.length); k++){
+    const dd = parseLocal(d.time[k]); const lo=d.temperature_2m_min[k], hi=d.temperature_2m_max[k];
+    const left = (lo-tmin)/(tmax-tmin||1)*100, width = Math.max(6,(hi-lo)/(tmax-tmin||1)*100);
+    days += `<div class="day"><b>${k===todayI?"Heute":TAGE[dd.getDay()]+" "+dd.getDate()+"."}</b><span class="i">${wmo(d.weather_code[k])[0]}</span>
+      <div><div style="display:flex;justify-content:space-between;font-size:.85em"><span>${Math.round(lo)}°</span><span class="muted">${d.precipitation_probability_max[k]??0}% · ${(d.precipitation_sum[k]??0).toFixed(1)} mm</span><span><b>${Math.round(hi)}°</b></span></div>
+      <div style="background:#fff;border-radius:4px;height:7px;margin-top:3px"><div class="bar" style="margin-left:${left}%;width:${Math.min(width,100-left)}%"></div></div></div>
+      <span class="small muted">💨${Math.round(d.wind_gusts_10m_max[k]??0)}</span></div>`;
+  }
+  const sr = parseLocal(d.sunrise[todayI]), ss = parseLocal(d.sunset[todayI]), now = new Date();
+  let hell = "";
+  if (now < sr) hell = `hell ab ${hm(sr)}`;
+  else if (now < ss){ const m = Math.round((ss-now)/60000); hell = `noch ${Math.floor(m/60)}:${pad(m%60)} h hell`; }
+  else hell = "schon dunkel";
+  $("#wetter").innerHTML = `
+    <div class="now"><div class="ico">${ico}</div><div><div class="temp">${Math.round(c.temperature_2m)}°</div></div>
+      <div><div class="desc">${txt}</div><div class="muted small">gefühlt ${Math.round(c.apparent_temperature)}° · heute ${Math.round(d.temperature_2m_min[todayI])}° / ${Math.round(d.temperature_2m_max[todayI])}°</div></div></div>
+    <div class="facts">
+      <div><span class="muted">Wind</span><b>${Math.round(c.wind_speed_10m)} km/h ${windDir(c.wind_direction_10m)}</b></div>
+      <div><span class="muted">Böen</span><b>${Math.round(c.wind_gusts_10m)} km/h</b></div>
+      <div><span class="muted">Luftfeuchte</span><b>${Math.round(c.relative_humidity_2m)} %</b></div>
+      <div><span class="muted">Niederschlag</span><b>${(c.precipitation??0).toFixed(1)} mm</b></div>
+      <div><span class="muted">Luftdruck</span><b>${Math.round(c.pressure_msl)} hPa</b></div>
+      <div><span class="muted">UV-Index</span><b>${Math.round(d.uv_index_max[todayI]??0)}</b></div>
+    </div>
+    <div class="hours">${hours}</div>
+    <div class="days">${days}</div>
+    <div class="sun"><span>🌅 ${hm(sr)}</span><span>🌇 <b>${hm(ss)}</b></span><span class="muted">${hell}</span></div>`;
+  $("#wetterStand").textContent = WX.veraltet ? "⚠ alter Stand" : "Stand "+hm(new Date());
+}
+
+/* ---------------- Motorrad ---------------- */
+const SCHNEE = new Set([71,73,75,77,85,86,56,57,66,67]); // Schnee, Schneeregen/Eisregen
+const SNOW_ICON = '<span style="color:#1d4ed8;font-weight:700">❄︎</span>';
+function motoHour(i){
+  const h = WX.hourly, c = CFG;
+  if (!h.is_day[i]) return {s:"dark", g:"dunkel"};
+  const t = h.temperature_2m[i], pp = h.precipitation_probability[i]??0, pr = h.precipitation[i]??0, gb = h.wind_gusts_10m[i]??0;
+  const wet = (h.precipitation[i-1]??0) + (h.precipitation[i-2]??0) >= 0.3;
+  let nass6 = 0; for (let k = 1; k <= 6; k++) nass6 += h.precipitation[i-k] ?? 0;
+  if (SCHNEE.has(h.weather_code[i])) return {s:"bad", g:"Schnee"};
+  if (t <= 4 && (nass6 >= 0.1 || (h.relative_humidity_2m[i] ?? 0) >= 95)) return {s:"bad", g:"Glättegefahr"};
+  if (pr >= 0.2 || pp >= c.moto_max_regen_prob) return {s:"bad", g:"Regen"};
+  if (gb > c.moto_max_boe) return {s:"bad", g:"Sturmböen"};
+  if (wet) return {s:"ok", g:"Straße nass"};
+  if (gb > c.moto_max_boe - 10 || pp >= c.moto_max_regen_prob/2) return {s:"ok", g: gb > c.moto_max_boe-10 ? "böig" : "Schauerrisiko"};
+  return {s:"gut", g:""};
+}
+function motoDay(dateKey, fromNow){
+  const h = WX.hourly; const rows = [];
+  const nowH = new Date().getHours();
+  for (let i = 0; i < h.time.length; i++){
+    if (!h.time[i].startsWith(dateKey)) continue;
+    const hr = +h.time[i].slice(11,13);
+    rows.push({i, hr, ...motoHour(i), past: fromNow && hr < nowH});
+  }
+  const usable = rows.filter(r => !r.past && r.s !== "dark");
+  const best = lvl => { let b=null, cur=null; for (const r of usable){ if (lvl.includes(r.s)){ if(!cur||r.hr!==cur.to){cur={from:r.hr,to:r.hr+1}; } else cur.to=r.hr+1; if(!b||cur.to-cur.from>b.to-b.from) b={...cur}; } else cur=null; } return b; };
+  const g = best(["gut"]), o = best(["gut","ok"]);
+  const reasons = {}; usable.filter(r=>r.s!=="gut").forEach(r => reasons[r.g]=(reasons[r.g]||0)+1);
+  const top = Object.entries(reasons).sort((a,b)=>b[1]-a[1])[0]?.[0];
+  const temps = usable.map(r=>h.temperature_2m[r.i]);
+  let verdict, cls;
+  if (g && g.to-g.from >= 2){ verdict = `ideal ${g.from}–${g.to} Uhr`; cls="gut"; }
+  else if (o && o.to-o.from >= 2){ verdict = `geht ${o.from}–${o.to} Uhr` + (top?` (${top})`:""); cls="ok"; }
+  else { verdict = usable.length ? `kein Motorradwetter${top?" – "+top:""}` : "heute nicht mehr hell"; cls="bad"; }
+  const schnee = rows.some(r => !r.past && SCHNEE.has(h.weather_code[r.i]));
+  const regen = cls !== "gut" && usable.some(r => r.g === "Regen");
+  return {rows, verdict, cls, schnee, regen, tmax: temps.length?Math.round(Math.max(...temps)):null};
+}
+function renderMoto(){
+  if (!WX || !CFG) return;
+  const d = WX.daily, ti = d.time.indexOf(dkey(new Date()));
+  const today = motoDay(d.time[ti], true);
+  let icon = {gut:'<svg viewBox="0 0 100 100" width="1.45em" height="1.45em" aria-label="Motorradhelm" role="img" style="vertical-align:middle"><defs><linearGradient id="hmv" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#38bdf8"/><stop offset=".55" stop-color="#1e3a8a"/><stop offset="1" stop-color="#0b1d4d"/></linearGradient><linearGradient id="hms" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b82f6"/><stop offset="1" stop-color="#1e40af"/></linearGradient></defs><path d="M8 60C6 33 27 11 54 11c22 0 38 16 40 36l1 11c0 9-3 17-9 23-4 4-10 5-16 5H57c-4 0-6 2-8 5H21c-8 0-13-6-13-14z" fill="url(#hms)"/><path d="M10 52C14 30 32 16 55 15c-6 6-12 16-14 24-1 6-1 11 0 15z" fill="#fff" opacity=".92"/><path d="M12 56c4-18 15-31 30-37" stroke="#dc2626" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M58 62c12 0 24-1 36-3-1 8-4 15-9 21-3 3-8 5-14 5H58c-3 0-5-2-5-5v-12c0-4 2-6 5-6z" fill="#1e3a8a"/><path d="M45 37c15-7 37-6 52 4v15c-11 2-27 3-39 3-8 0-13-5-13-12z" fill="url(#hmv)"/><path d="M54 40c10-3 21-3 31 0" stroke="#e0f2fe" stroke-width="2.5" fill="none" stroke-linecap="round" opacity=".9"/><circle cx="41" cy="50" r="5" fill="#e2e8f0" stroke="#0b1d4d" stroke-width="2.5"/><path d="M72 68l12-1M73 74l10-1" stroke="#93c5fd" stroke-width="2.5" stroke-linecap="round"/><path d="M19 84h30" stroke="#0b1d4d" stroke-width="7" stroke-linecap="round"/></svg>',ok:"🤔",bad:"🙅"}[today.cls];
+  const refTemp = today.tmax ?? Math.round(WX.current.temperature_2m);
+  const kalt = refTemp < CFG.moto_min_temp;
+  if (kalt) icon = '<span style="white-space:nowrap">❄️🥶</span>';
+  if (today.regen) icon = '🌧️';
+  if (today.schnee || SCHNEE.has(WX.current.weather_code)) icon = SNOW_ICON;
+  if (!today.rows.some(r => !r.past && r.s !== "dark")) icon = '<span style="color:#1e3a8a;font-weight:700">⏾</span>';
+  const strip = today.rows.filter(r=>r.hr>=6&&r.hr<=21).map(r=>`<div class="s-${r.past?"dark":r.s}" title="${r.hr} Uhr ${esc(r.g)}">${r.hr%3===0?r.hr:""}</div>`).join("");
+  let days = "";
+  for (let k = ti+1; k < Math.min(ti+4, d.time.length); k++){
+    const m = motoDay(d.time[k], false), dd = parseLocal(d.time[k]);
+    days += `<div class="moto-day"><span class="d">${TAGE[dd.getDay()]} ${dd.getDate()}.</span><span class="chip ${m.cls}">${m.schnee ? SNOW_ICON : m.regen ? "🌧️" : m.tmax!=null && m.tmax < CFG.moto_min_temp ? "🥶" : m.cls==="gut"?"👍":m.cls==="ok"?"〰️":"👎"}</span><span>${esc(m.verdict)}</span><span class="muted small" style="margin-left:auto">bis ${m.tmax??"–"}°</span></div>`;
+  }
+  $("#moto").innerHTML = `<div class="moto-today"><span class="big">${icon}</span><div><div class="muted small">Heute</div><div class="t">${esc(today.verdict)}</div></div></div>
+    <div class="strip">${strip}</div><div class="small muted">grün = passt · gelb = geht · rot = lieber nicht · grau = dunkel/vorbei</div>
+    <div class="moto-days">${days}</div>${bikesHtml()}`;
+}
+function tuevInfo(s){
+  const m = /^(\d{4})-(\d{2})$/.exec(s||""); if (!m) return {t:"TÜV: –", c:""};
+  const now = new Date(), diff = (+m[1]-now.getFullYear())*12 + (+m[2]-1-now.getMonth());
+  return {t:`TÜV ${m[2]}/${m[1]}`, c: diff <= 0 ? "due" : diff <= 2 ? "soon" : ""};
+}
+function bikesHtml(){
+  const bikes = CFG.motorraeder || []; if (!bikes.length) return "";
+  const evs = window.TERMINE || [];
+  return `<div class="bikes">` + bikes.map((b,bi) => {
+    const tv = tuevInfo(b.tuev);
+    const todos = STATE.todos.filter(t => t.motorrad === b.name && !t.done);
+    const nm = b.name.toLowerCase(), first = nm.split(/\s+/)[0];
+    const now = new Date(); const termine = evs.filter(e => { const t = e.titel.toLowerCase(); return parseLocal(e.ende) >= now && (t.includes(nm) || (first.length > 2 && t.includes(first))); }).slice(0, 3);
+    return `<div class="bike"><div class="top">🏍️ ${esc(b.name)}<span class="tuev ${tv.c}">${tv.t}</span></div>
+      ${termine.map(e => { const d = parseLocal(e.start); return `<div class="it">📅<span>${esc(e.titel)}</span><span class="small muted" style="flex:0 0 auto;white-space:nowrap">${TAGE[d.getDay()]} ${d.getDate()}.${(d-new Date())>7*864e5 ? (d.getMonth()+1)+"."+(d.getFullYear()!==new Date().getFullYear()?String(d.getFullYear()).slice(2):"") : ""}${e.ganztags?"":" "+hm(d)}</span></div>`; }).join("")}
+      ${todos.map(t => `<div class="it"><input type="checkbox" onchange="toggleTodo('${t.id}')"><span>${esc(t.titel)}</span>${partsOf(t.id).some(p=>!p.done)?'<span class="badge open" style="flex:0">Teile fehlen</span>':""}</div>`).join("")}
+      ${!todos.length && !termine.length ? '<div class="empty">Nichts offen.</div>' : ""}
+      <form class="add" onsubmit="addBikeTodo(event,${bi})"><input placeholder="To-do für ${esc(b.name)} …" autocomplete="off"><button class="btn">+</button></form></div>`;
+  }).join("") + `</div>`;
+}
+window.addBikeTodo = (ev, bi) => { ev.preventDefault(); const inp = ev.target.querySelector("input"), v = inp.value.trim(); if (!v) return; const b = CFG.motorraeder[bi].name;
+  save(s => s.todos.push({id:uid(), titel:v, prio:"hoch", done:false, motorrad:b, erstellt:new Date().toISOString()})); };
+
+/* ---------------- Warnungen ---------------- */
+async function loadWarnings(force){
+  try {
+    const j = await api("/api/warnungen"+(force?"?neu":""));
+    const bar = $("#warnbar");
+    if (!j.warnungen?.length){ bar.style.display="none"; bar.innerHTML=""; return; }
+    bar.style.display="block";
+    const f = s => s ? new Date(s).toLocaleString("de-DE",{weekday:"short",hour:"2-digit",minute:"2-digit"}) : "";
+    bar.innerHTML = j.warnungen.map(w => `<div class="w w-${esc(w.stufe)}" onclick="this.classList.toggle('open')"><span>⚠️</span><div>${esc(w.titel)}<small>${f(w.von)} bis ${f(w.bis)} · DWD</small><div class="txt">${esc(w.text)}</div></div></div>`).join("");
+  } catch(e){ /* still */ }
+}
+
+/* ---------------- Kalender ---------------- */
+async function loadCalendar(force){
+  try {
+    const j = await api("/api/kalender"+(force?"?neu":""));
+    if (!j.eingerichtet){ $("#woche").innerHTML = `<div class="muted">Noch nicht verbunden. Trag in den <button class="link" onclick="openCfg()">Einstellungen</button> deine Apple-ID und das app-spezifische Passwort ein.</div>`; return; }
+    window.KAL = j.kalender || []; window.TERMINE = j.termine || []; renderMoto();
+    const byDay = {}; (j.termine||[]).forEach(t => { (byDay[t.start.slice(0,10)] ||= []).push(t); });
+    // mehrtaegige Ganztags-Termine auf alle Tage verteilen
+    (j.termine||[]).filter(t=>t.ganztags).forEach(t => { let d = parseLocal(t.start.slice(0,10)); const e = parseLocal(t.ende.slice(0,10)); d.setDate(d.getDate()+1); while (d < e){ (byDay[dkey(d)] ||= []).push(t); d.setDate(d.getDate()+1);} });
+    const now = new Date(); let html = "";
+    for (let k = 0; k < 7; k++){
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate()+k), key = dkey(d);
+      const list = (byDay[key]||[]).sort((a,b)=> (b.ganztags-a.ganztags) || a.start.localeCompare(b.start));
+      const label = k===0?"Heute":k===1?"Morgen":TAGE_LANG[d.getDay()];
+      html += `<div class="wday ${k===0?"today":""}"><h3>${label} <span class="muted small">${d.getDate()}. ${MON[d.getMonth()].slice(0,3)}.</span></h3>`;
+      if (!list.length) html += `<div class="empty">–</div>`;
+      list.forEach(t => {
+        const s = parseLocal(t.start), e = parseLocal(t.ende);
+        const past = !t.ganztags && e < now;
+        const tm = t.ganztags ? "ganztägig" : (s.toDateString()===d.toDateString()? hm(s):"…")+(e>s && e.toDateString()===d.toDateString()?"–"+hm(e):"");
+        html += `<div class="ev ${past?"past":""}" style="border-left-color:${esc(t.farbe||"#3b82f6")}"><span class="tm">${tm}</span><div><div>${esc(t.titel)}</div>${t.ort?`<div class="o">📍 ${esc(t.ort)}</div>`:""}</div></div>`;
+      });
+      html += `</div>`;
+    }
+    $("#woche").innerHTML = html + (j.veraltet?`<div class="err">⚠ Abgleich hakt gerade, zeige letzten Stand.</div>`:"");
+  } catch(e){ $("#woche").innerHTML = `<div class="err">Kalender: ${esc(e.message)}</div>`; }
+}
+
+/* ---------------- To-dos & Teile ---------------- */
+async function loadState(){ try { const s = await api("/api/state"); if (s.rev !== STATE.rev){ STATE = s; renderTodos(); } } catch(e){} }
+async function save(mut){
+  const draft = JSON.parse(JSON.stringify(STATE)); mut(draft);
+  try { STATE = await api("/api/state", draft); }
+  catch(e){
+    if (e.state){ STATE = e.state; mut(STATE); try { STATE = await api("/api/state", STATE); } catch(e2){ toast("Speichern fehlgeschlagen – bitte nochmal"); } }
+    else toast("Speichern fehlgeschlagen: "+e.message);
+  }
+  renderTodos();
+}
+function partsOf(id){ return STATE.teile.filter(p => p.todo === id); }
+function amazon(name){ return `https://www.amazon.de/s?k=${encodeURIComponent(name)}`; }
+function partRow(p){
+  return `<div class="part ${p.done?"done":""}"><input type="checkbox" ${p.done?"checked":""} onchange="togglePart('${p.id}')" title="gekauft"><span>${esc(p.name)}</span>
+    <a class="amz" href="${amazon(p.name)}" target="_blank" rel="noopener" title="Bei Amazon suchen">amazon</a><button class="ibtn" onclick="delPart('${p.id}')" title="Löschen">✕</button></div>`;
+}
+function todoHtml(t){
+  const ps = partsOf(t.id), openN = ps.filter(p=>!p.done).length;
+  const isOpen = open.has(t.id);
+  return `<div class="todo ${t.done?"done":""}"><div class="row"><input type="checkbox" ${t.done?"checked":""} onchange="toggleTodo('${t.id}')">
+    <span class="ttl" onclick="toggleOpen('${t.id}')">${t.motorrad?`<span title="${esc(t.motorrad)}">🏍️ </span>`:""}${esc(t.titel)}</span>
+    ${ps.length?`<span class="badge ${openN?"open":""}" onclick="toggleOpen('${t.id}')">${openN?openN+" Teil"+(openN>1?"e":"")+" fehlt":"Teile ✓"}</span>`:""}
+    <button class="ibtn" onclick="toggleOpen('${t.id}')" title="Teile">${isOpen?"▴":"🔩"}</button>
+    <button class="ibtn" onclick="movePrio('${t.id}')" title="${t.prio==="hoch"?"nach nachrangig":"nach vorrangig"}">${t.prio==="hoch"?"↓":"↑"}</button>
+    <button class="ibtn" onclick="delTodo('${t.id}')" title="Löschen">✕</button></div>
+    ${isOpen?`<div class="parts">${(CFG.motorraeder||[]).length?`<div class="part"><span class="small muted">Motorrad:</span><select onchange="setBike('${t.id}',this.value)" style="border:1px solid var(--line);border-radius:8px;padding:3px 6px;background:#fff"><option value="">–</option>${CFG.motorraeder.map(b=>`<option ${t.motorrad===b.name?"selected":""}>${esc(b.name)}</option>`).join("")}</select></div>`:""}${ps.map(partRow).join("")||'<div class="empty">Noch keine Teile.</div>'}
+      <form class="add" onsubmit="addPart(event,'${t.id}')"><input placeholder="Teil hinzufügen …" autocomplete="off"><button class="btn">+</button></form></div>`:""}</div>`;
+}
+function renderTodos(){
+  if (WX && CFG) renderMoto();
+  const sect = (prio, label, color) => {
+    const list = STATE.todos.filter(t => t.prio === prio && !t.done);
+    return `<div class="sec"><span class="dot" style="background:${color}"></span>${label} <span class="muted small">${list.length}</span></div>` + (list.map(todoHtml).join("") || `<div class="empty">Nichts offen.</div>`);
+  };
+  const done = STATE.todos.filter(t => t.done);
+  $("#todos").innerHTML = sect("hoch","Vorrangig","#dc2626") + sect("niedrig","Nachrangig","#3b82f6")
+    + (done.length?`<details style="margin-top:8px"><summary class="small muted">Erledigt (${done.length})</summary>${done.map(todoHtml).join("")}<button class="link small" onclick="clearDone()">Erledigte löschen</button></details>`:"");
+  // Einkaufsliste
+  const groups = {};
+  STATE.teile.forEach(p => { const t = STATE.todos.find(x=>x.id===p.todo); const g = t ? t.titel : "Ohne Projekt"; (groups[g] ||= []).push(p); });
+  const keys = Object.keys(groups).sort((a,b)=> (a==="Ohne Projekt")-(b==="Ohne Projekt") || a.localeCompare(b));
+  const openAll = STATE.teile.filter(p=>!p.done).length;
+  $("#einkauf").innerHTML = (keys.length ? keys.map(g => `<div class="grp">${esc(g)}</div>`+groups[g].sort((a,b)=>a.done-b.done).map(partRow).join("")).join("") : `<div class="empty">Liste ist leer. Teile kannst du direkt hier oder bei einem To-do (🔩) eintragen.</div>`)
+    + (openAll?`<div class="small muted" style="margin-top:8px">${openAll} Teil${openAll>1?"e":""} offen</div>`:"");
+}
+window.setBike = (id, b) => save(s => { const t = s.todos.find(x=>x.id===id); if (t){ if (b) t.motorrad = b; else delete t.motorrad; } });
+window.toggleOpen = id => { open.has(id)?open.delete(id):open.add(id); renderTodos(); };
+window.toggleTodo = id => save(s => { const t = s.todos.find(x=>x.id===id); if(t) t.done = !t.done; });
+window.movePrio = id => save(s => { const t = s.todos.find(x=>x.id===id); if(t) t.prio = t.prio==="hoch"?"niedrig":"hoch"; });
+window.delTodo = id => { const t = STATE.todos.find(x=>x.id===id); const n = partsOf(id).length; if (!confirm(`„${t.titel}“ löschen?`+(n?`\nDie ${n} Teile wandern nach „Ohne Projekt“.`:""))) return; save(s => { s.todos = s.todos.filter(x=>x.id!==id); s.teile.forEach(p => { if (p.todo===id) p.todo=null; }); }); };
+window.clearDone = () => save(s => { const ids = new Set(s.todos.filter(t=>t.done).map(t=>t.id)); s.todos = s.todos.filter(t=>!t.done); s.teile.forEach(p=>{ if(ids.has(p.todo)) p.todo=null; }); });
+window.togglePart = id => save(s => { const p = s.teile.find(x=>x.id===id); if(p) p.done = !p.done; });
+window.delPart = id => save(s => { s.teile = s.teile.filter(x=>x.id!==id); });
+window.addPart = (ev, todo) => { ev.preventDefault(); const inp = ev.target.querySelector("input"); const v = inp.value.trim(); if(!v) return; open.add(todo); save(s => s.teile.push({id:uid(), name:v, todo, done:false})); };
+$("#todoForm").addEventListener("submit", ev => { ev.preventDefault(); const v = $("#todoIn").value.trim(); if(!v) return; $("#todoIn").value=""; const prio=$("#todoPrio").value; save(s => s.todos.push({id:uid(), titel:v, prio, done:false, erstellt:new Date().toISOString()})); });
+$("#partForm").addEventListener("submit", ev => { ev.preventDefault(); const v = $("#partIn").value.trim(); if(!v) return; $("#partIn").value=""; save(s => s.teile.push({id:uid(), name:v, todo:null, done:false})); });
+$("#clearBought").addEventListener("click", () => save(s => { s.teile = s.teile.filter(p=>!p.done); }));
+
+/* ---------------- Musik ---------------- */
+const audio = $("#audio");
+function renderRadio(){
+  const r = CFG?.radio || {};
+  $("#radioName").textContent = r.name || "Kein Sender gewählt";
+  $("#radioInfo").textContent = r.url ? (audio.paused ? "pausiert" : "läuft") : "Tipp auf „Sender ändern“";
+  $("#radioBtn").textContent = audio.paused ? "▶" : "❚❚";
+}
+$("#radioBtn").addEventListener("click", async () => {
+  const r = CFG?.radio; if (!r?.url){ showRadioSearch(); return; }
+  if (audio.paused){ if (audio.src !== r.url) audio.src = r.url; try { await audio.play(); } catch(e){ toast("Radio startet nicht: "+e.message); } }
+  else { audio.pause(); audio.removeAttribute("src"); audio.load(); }
+  renderRadio();
+});
+audio.addEventListener("playing", renderRadio); audio.addEventListener("pause", renderRadio);
+audio.addEventListener("error", () => { if (audio.getAttribute("src")) { toast("Sender nicht erreichbar"); renderRadio(); } });
+$("#radioVol").addEventListener("input", e => { audio.volume = +e.target.value; try{localStorage.setItem("vol", e.target.value);}catch(_){} });
+try { const v = localStorage.getItem("vol"); if (v){ $("#radioVol").value = v; audio.volume = +v; } } catch(_){}
+function showRadioSearch(q){ $("#radioSearch").hidden = false; if (q){ $("#radioQ").value = q; doRadioSearch(q); } $("#radioQ").focus(); }
+$("#radioChange").addEventListener("click", () => { const s = $("#radioSearch"); s.hidden ? showRadioSearch($("#radioQ").value || CFG.radio_suche) : (s.hidden = true); });
+$("#radioForm").addEventListener("submit", ev => { ev.preventDefault(); doRadioSearch($("#radioQ").value); });
+async function doRadioSearch(q){
+  $("#radioRes").innerHTML = `<span class="muted small">Suche …</span>`;
+  try {
+    const j = await api("/api/radio/suche?q="+encodeURIComponent(q));
+    window._res = j.sender;
+    $("#radioRes").innerHTML = j.sender.length ? j.sender.map((s,i)=>`<button onclick="pickRadio(${i})"><b>${esc(s.name)}</b> <span class="small muted">${esc(s.info)}</span></button>`).join("") : `<span class="muted small">Nichts gefunden. Versuch's mit „ffn“.</span>`;
+  } catch(e){ $("#radioRes").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+window.pickRadio = async i => {
+  const s = window._res[i]; CFG = await api("/api/config", {radio:{name:s.name, url:s.url}});
+  $("#radioSearch").hidden = true; audio.pause(); audio.removeAttribute("src"); renderRadio(); $("#radioBtn").click();
+};
+$("#spotBtn").addEventListener("click", () => {
+  if (!audio.paused){ audio.pause(); audio.removeAttribute("src"); audio.load(); renderRadio(); }
+  window.open(MOBILE ? "spotify:" : "https://open.spotify.com", MOBILE ? "_self" : "spotify");
+});
+
+/* ---------------- Apps ---------------- */
+function renderApps(){
+  const host = location.hostname;
+  const apps = [
+    {n:"Claude", i:"✳️", u: MOBILE ? "https://claude.ai" : "claude://", t:"_self"},
+    {n:"Amazon", i:"📦", u:"https://www.amazon.de", t:"_blank"},
+    {n:"Vorrat", i:"🥫", u: DEMO ? "#" : `https://${host}/`, t: MOBILE?"_self":"vorrat"},
+    {n:"Blutdruck", i:"❤️", u: DEMO ? "#" : `https://${host}:8443/`, t: MOBILE?"_self":"blutdruck"},
+  ];
+  $("#apps").innerHTML = apps.map(a => `<a class="app" href="${a.u}" target="${a.t}" rel="noopener"><span class="i">${a.i}</span>${a.n}</a>`).join("");
+}
+
+/* ---------------- Sprit & Aktien ---------------- */
+async function loadFuel(force){
+  try {
+    const j = await api("/api/sprit"+(force?"?neu":""));
+    if (!j.eingerichtet){ $("#sprit").innerHTML = `<div class="muted small">Braucht einen kostenlosen Tankerkönig-Schlüssel – in den <button class="link" onclick="openCfg()">Einstellungen</button> eintragen.</div>`; $("#spritSorte").textContent=""; return; }
+    $("#spritSorte").textContent = {e5:"Super E5",e10:"Super E10",diesel:"Diesel"}[j.sorte];
+    const fmt = p => { const s = p.toFixed(3); return `${s.slice(0,-1)}<sup>${s.slice(-1)}</sup> €`; };
+    const cheapest = Math.min(...j.tankstellen.map(s=>s.preis));
+    $("#sprit").innerHTML = j.tankstellen.length ? `<div class="lst">${j.tankstellen.map(s=>`<div class="it"><button class="star ${s.fav?"on":""}" onclick="toggleFav('${esc(s.id)}')" title="${s.fav?"Favorit entfernen":"Als Favorit merken"}">${s.fav?"★":"☆"}</button><div class="n"><b>${s.preis===cheapest?"🥇 ":""}${esc(s.name)}</b><small>${esc(s.ort)} · ${(s.km??0).toFixed(1)} km</small></div><span class="price">${fmt(s.preis)}</span><a class="ibtn" target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${s.lat},${s.lng}" title="Route">🧭</a></div>`).join("")}</div>` : `<div class="muted small">Gerade keine offene Tankstelle im Umkreis.</div>`;
+  } catch(e){ $("#sprit").innerHTML = `<div class="err">Spritpreise: ${esc(e.message)}</div>`; }
+}
+window.toggleFav = async id => {
+  const f = new Set(CFG.sprit_favoriten || []); f.has(id) ? f.delete(id) : f.add(id);
+  try { CFG = await api("/api/config", {sprit_favoriten:[...f]}); loadFuel(true); toast(f.has(id) ? "Als Favorit gemerkt" : "Favorit entfernt"); } catch(e){ toast("Nicht gespeichert: "+e.message); }
+};
+async function loadStocks(force){
+  try {
+    const j = await api("/api/aktien"+(force?"?neu":""));
+    $("#aktien").innerHTML = j.aktien.length ? `<div class="lst">${j.aktien.map(a => a.fehler ? `<div class="it"><div class="n"><b>${esc(a.name)}</b><small>nicht abrufbar</small></div></div>` :
+      `<div class="it"><div class="n"><b>${esc(a.name)}</b><small>${esc(a.symbol)}</small></div><span class="price">${a.kurs.toLocaleString("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2})} ${a.waehrung==="EUR"?"€":esc(a.waehrung)}</span><span class="${a.prozent>=0?"up":"down"}" style="min-width:4.5em;text-align:right;font-weight:600">${a.prozent==null?"":(a.prozent>=0?"▲ +":"▼ ")+a.prozent.toLocaleString("de-DE")+" %"}</span></div>`).join("")}</div>` : `<div class="muted small">Keine Aktien eingetragen.</div>`;
+  } catch(e){ $("#aktien").innerHTML = `<div class="err">Aktien: ${esc(e.message)}</div>`; }
+}
+
+/* ---------------- Einstellungen ---------------- */
+window.openCfg = () => {
+  const f = $("#cfgForm");
+  ["ort","lat","lon","apple_id","moto_min_temp","moto_max_boe","moto_max_regen_prob","sprit_sorte","sprit_radius"].forEach(k => f.elements[k].value = CFG[k] ?? "");
+  f.elements.apple_pw.value = ""; f.elements.apple_pw.placeholder = CFG.hat_apple_pw ? "•••••• gespeichert (leer lassen = behalten)" : "xxxx-xxxx-xxxx-xxxx";
+  f.elements.tankerkoenig_key.value = ""; f.elements.tankerkoenig_key.placeholder = CFG.hat_tankerkoenig_key ? "•••••• gespeichert" : "";
+  f.elements.motorraeder.value = (CFG.motorraeder||[]).map(b => b.name + (b.tuev ? " " + b.tuev.slice(5)+"/"+b.tuev.slice(0,4) : "")).join("\n");
+  f.elements.aktien.value = (CFG.aktien||[]).map(a => a.symbol+" "+(a.name||"")).join("\n");
+  $("#cfgVer").textContent = CFG.version || "";
+  const kal = window.KAL || [];
+  $("#kalListe").innerHTML = kal.length ? `<label>Angezeigte Kalender</label>` + kal.map(k => `<label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" name="kal" value="${esc(k.name)}" ${k.aus?"":"checked"} style="width:18px"> <span style="width:10px;height:10px;border-radius:50%;background:${esc(k.farbe)}"></span>${esc(k.name)}</label>`).join("") : "";
+  $("#cfgDlg").showModal();
+};
+$("#btnCfg").addEventListener("click", openCfg);
+$("#cfgDlg").addEventListener("close", async () => {
+  if ($("#cfgDlg").returnValue !== "save") return;
+  const f = $("#cfgForm"), num = k => Number(String(f.elements[k].value).replace(",", "."));
+  const data = { ort: f.elements.ort.value.trim(), lat: num("lat"), lon: num("lon"), apple_id: f.elements.apple_id.value.trim(),
+    apple_pw: f.elements.apple_pw.value.replace(/\s/g,""), tankerkoenig_key: f.elements.tankerkoenig_key.value.trim(),
+    sprit_sorte: f.elements.sprit_sorte.value, sprit_radius: num("sprit_radius"),
+    moto_min_temp: num("moto_min_temp"), moto_max_boe: num("moto_max_boe"), moto_max_regen_prob: num("moto_max_regen_prob"),
+    motorraeder: f.elements.motorraeder.value.split("\n").map(l=>l.trim()).filter(Boolean).map(l => { const m = /^(.*?)\s+(\d{1,2})[\/.](\d{2,4})$/.exec(l); if (!m) return {name:l, tuev:""}; const y = m[3].length===2 ? "20"+m[3] : m[3]; return {name:m[1].trim(), tuev:`${y}-${m[2].padStart(2,"0")}`}; }),
+    aktien: f.elements.aktien.value.split("\n").map(l => l.trim()).filter(Boolean).map(l => { const [symbol, ...n] = l.split(/\s+/); return {symbol: symbol.toUpperCase(), name: n.join(" ")}; }) };
+  if (window.KAL?.length) data.kalender_aus = window.KAL.map(k=>k.name).filter(n => ![...f.querySelectorAll("input[name=kal]:checked")].some(c=>c.value===n));
+  try { CFG = await api("/api/config", data); toast("Gespeichert"); clock(); refreshAll(true); } catch(e){ toast("Nicht gespeichert: "+e.message); }
+});
+
+/* ---------------- Start ---------------- */
+function refreshAll(force){ loadWeather(force); loadWarnings(force); loadCalendar(force); loadFuel(force); loadStocks(force); loadState(); }
+$("#btnNeu").addEventListener("click", () => { refreshAll(true); toast("Wird neu geladen …"); });
+$("#kalNeu").addEventListener("click", () => { $("#woche").innerHTML = `<span class="muted">Gleiche ab …</span>`; loadCalendar(true); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshAll(false); });
+
+async function start(){
+  layout();
+  try { if (location.protocol === "file:") throw 0; const r = await fetch("/api/ping"); if (!r.ok) throw 0; const j = await r.json(); if (!j.ok) throw 0; }
+  catch(_){ DEMO = true; $("#demo").hidden = false; }
+  CFG = await api("/api/config");
+  clock(); setInterval(clock, 15000);
+  renderApps(); renderRadio();
+  refreshAll(false);
+  setInterval(() => loadWeather(false), 15*60e3);
+  setInterval(() => loadWarnings(false), 10*60e3);
+  setInterval(() => loadCalendar(false), 5*60e3);
+  setInterval(() => { loadFuel(false); loadStocks(false); }, 10*60e3);
+  setInterval(loadState, 30e3);
+  setInterval(() => { if (WX) { renderWeather(); renderMoto(); } }, 10*60e3);
+}
+
+/* ---------------- Vorschau mit Beispieldaten ---------------- */
+function demoApi(path, body){
+  const p = path.split("?")[0];
+  const ok = v => Promise.resolve(JSON.parse(JSON.stringify(v)));
+  if (p === "/api/config"){ if (body) Object.assign(DEMO_CFG, body); return ok(DEMO_CFG); }
+  if (p === "/api/state"){ if (body){ body.rev = (body.rev||0)+1; DEMO_STATE = body; } return ok(DEMO_STATE); }
+  if (p === "/api/wetter") return ok(demoWeather());
+  if (p === "/api/warnungen") return ok({warnungen:[{titel:"Amtliche WARNUNG vor STURMBÖEN", text:"Es treten Sturmböen mit Geschwindigkeiten um 70 km/h aus westlicher Richtung auf.", stufe:"moderate", von:new Date().toISOString(), bis:new Date(Date.now()+8*36e5).toISOString()}]});
+  if (p === "/api/kalender") return ok(demoCal());
+  if (p === "/api/sprit"){ const favs = DEMO_CFG.sprit_favoriten||[]; const all = [{id:"s1",name:"Hoyer",ort:"Luhdorfer Str. 2, Winsen",preis:1.689,km:4.1,lat:53.36,lng:10.2},{id:"s2",name:"Aral",ort:"Lüneburger Str. 44, Winsen",preis:1.719,km:5.3,lat:53.35,lng:10.21},{id:"s3",name:"Shell",ort:"Hamburger Str. 1, Winsen",preis:1.749,km:5.0,lat:53.36,lng:10.22},{id:"s4",name:"Star",ort:"Bahnhofstr. 10, Winsen",preis:1.759,km:5.6,lat:53.35,lng:10.22},{id:"s5",name:"Esso",ort:"Elbuferstr. 3, Drennhausen",preis:1.779,km:3.2,lat:53.40,lng:10.18}];
+    return ok({eingerichtet:true, sorte:"e5", tankstellen:[...all.filter(s=>favs.includes(s.id)).map(s=>({...s,fav:true})), ...all.filter(s=>!favs.includes(s.id)).slice(0,4).map(s=>({...s,fav:false}))]}); }
+  if (p === "/api/aktien") return ok({aktien:[{name:"Beiersdorf",symbol:"BEI.DE",kurs:118.45,waehrung:"EUR",prozent:0.84},{name:"Hensoldt",symbol:"HAG.DE",kurs:71.2,waehrung:"EUR",prozent:-1.37}]});
+  if (p === "/api/radio/suche") return ok({sender:[{name:"ffn 80902000",url:"",info:"MP3 192"},{name:"radio ffn",url:"",info:"AAC 128"},{name:"ffn 90er",url:"",info:"MP3 192"}]});
+  return Promise.reject(new Error("unbekannt"));
+}
+const DEMO_CFG = {ort:"Laßrönne", lat:53.392, lon:10.158, moto_min_temp:10, moto_max_boe:50, moto_max_regen_prob:40, sprit_sorte:"e5", sprit_radius:10, sprit_favoriten:["s5"], motorraeder:[{name:"CF Moto",tuev:"2027-02"},{name:"Z650",tuev:"2027-06"}],
+  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:""}, radio_suche:"ffn 80902000", hat_apple_pw:true, apple_id:"beispiel@icloud.com", version:"V1.3"};
+let DEMO_STATE = {rev:1, todos:[
+  {id:"a1", titel:"Klingel draußen reparieren", prio:"hoch", done:false},
+  {id:"a2", titel:"Kameras im Außenbereich montieren", prio:"hoch", done:false},
+  {id:"a3", titel:"Server-Rack Ports beschriften", prio:"niedrig", done:false},
+  {id:"a4", titel:"Motorrad-Kette pflegen", prio:"niedrig", done:true},
+  {id:"a5", titel:"Dashcam einbauen", prio:"hoch", done:false, motorrad:"CF Moto"}],
+  teile:[{id:"p6",name:"Dashcam-Halterung Lenker",todo:"a5",done:false},{id:"p1",name:"Klingeldraht 2x0,8 mm 10 m",todo:"a1",done:false},{id:"p2",name:"Wago-Klemmen 221",todo:"a1",done:true},{id:"p3",name:"PoE-Injektor",todo:"a2",done:false},{id:"p4",name:"Kabelbinder schwarz",todo:null,done:false}]};
+function demoWeather(){
+  const now = new Date(), start = new Date(now.getFullYear(), now.getMonth(), now.getDate()-1);
+  const H = {time:[],temperature_2m:[],apparent_temperature:[],precipitation_probability:[],precipitation:[],weather_code:[],wind_speed_10m:[],wind_gusts_10m:[],is_day:[],relative_humidity_2m:[]};
+  const D = {time:[],weather_code:[],temperature_2m_max:[],temperature_2m_min:[],sunrise:[],sunset:[],precipitation_sum:[],precipitation_probability_max:[],wind_gusts_10m_max:[],uv_index_max:[]};
+  const base = [5,9,13,8,11];
+  for (let k = 0; k < 5; k++){
+    const d = new Date(start); d.setDate(d.getDate()+k); const key = dkey(d);
+    let mn=99,mx=-99,ps=0,pp=0,gm=0;
+    for (let h = 0; h < 24; h++){
+      const t = base[k] + 5*Math.sin((h-9)/24*2*Math.PI) - (h<6?2:0);
+      const rain = (k===3 && h>=10 && h<=17) || (k===1 && h>=18) ? 0.8 : 0;
+      const prob = rain ? 80 : (k===1 && h>=15 ? 35 : 5);
+      const gust = k===1 ? 55 : 28 + (h%5);
+      H.time.push(key+"T"+pad(h)+":00"); H.temperature_2m.push(+t.toFixed(1)); H.apparent_temperature.push(+(t-2).toFixed(1));
+      H.precipitation_probability.push(prob); H.precipitation.push(rain); H.weather_code.push(rain?63:(prob>30?3:(h%7===0?2:1)));
+      H.wind_speed_10m.push(gust*0.55); H.wind_gusts_10m.push(gust); H.is_day.push(h>=8&&h<16?1:0); H.relative_humidity_2m.push(78);
+      mn=Math.min(mn,t); mx=Math.max(mx,t); ps+=rain; pp=Math.max(pp,prob); gm=Math.max(gm,gust);
+    }
+    D.time.push(key); D.weather_code.push(ps?63:(pp>30?3:2)); D.temperature_2m_max.push(+mx.toFixed(1)); D.temperature_2m_min.push(+mn.toFixed(1));
+    D.sunrise.push(key+"T08:36"); D.sunset.push(key+"T16:02"); D.precipitation_sum.push(ps); D.precipitation_probability_max.push(pp); D.wind_gusts_10m_max.push(gm); D.uv_index_max.push(1);
+  }
+  const i = 24 + now.getHours();
+  return {current:{temperature_2m:H.temperature_2m[i], apparent_temperature:H.apparent_temperature[i], relative_humidity_2m:81, weather_code:2, wind_speed_10m:18, wind_gusts_10m:41, wind_direction_10m:250, precipitation:0, is_day:H.is_day[i], pressure_msl:1012, cloud_cover:55}, hourly:H, daily:D};
+}
+function demoCal(){
+  const n = new Date(), at = (dd,h,m) => { const d = new Date(n.getFullYear(), n.getMonth(), n.getDate()+dd, h, m); return dkey(d)+"T"+pad(h)+":"+pad(m); };
+  const day = dd => { const d = new Date(n.getFullYear(), n.getMonth(), n.getDate()+dd); return dkey(d)+"T00:00"; };
+  return {eingerichtet:true, kalender:[{name:"Privat",farbe:"#3b82f6"},{name:"Feuerwehr",farbe:"#dc2626"},{name:"Müll",farbe:"#16a34a"}], termine:[
+    {titel:"Restmüll rausstellen", start:day(1), ende:day(2), ganztags:true, kalender:"Müll", farbe:"#16a34a", ort:""},
+    {titel:"Dienstabend Feuerwehr", start:at(1,19,30), ende:at(1,21,30), ganztags:false, kalender:"Feuerwehr", farbe:"#dc2626", ort:"Gerätehaus Laßrönne"},
+    {titel:"Weihnachtsessen", start:at(4,15,0), ende:at(4,20,0), ganztags:false, kalender:"Privat", farbe:"#3b82f6", ort:""},
+    {titel:"Fastnachtsverein Sitzung", start:at(6,19,0), ende:at(6,21,0), ganztags:false, kalender:"Privat", farbe:"#3b82f6", ort:""},
+    {titel:"CF Moto Inspektion", start:at(3,9,0), ende:at(3,11,0), ganztags:false, kalender:"Privat", farbe:"#3b82f6", ort:"Werkstatt"},
+    {titel:"TÜV CF Moto", start:at(45,10,0), ende:at(45,11,0), ganztags:false, kalender:"Privat", farbe:"#3b82f6", ort:""},
+    {titel:"Frühstück", start:at(0,8,0), ende:at(0,8,30), ganztags:false, kalender:"Privat", farbe:"#3b82f6", ort:""}]};
+}
+start();
+</script>
+</body>
+</html>

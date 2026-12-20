@@ -1,0 +1,443 @@
+#!/usr/bin/env python3
+"""Dashboard-Server fuer den Raspberry Pi "homeserver".
+
+Liefert index.html aus und holt Wetter, DWD-Warnungen, iCloud-Kalender,
+Spritpreise, Aktienkurse und Radiosender. Speichert To-dos und Teileliste
+in DATA_DIR/state.json, Einstellungen in DATA_DIR/config.json.
+Nur Python-Standardbibliothek.
+"""
+import base64
+import datetime as dt
+import json
+import os
+import re
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+try:
+    from zoneinfo import ZoneInfo
+    TZ = ZoneInfo("Europe/Berlin")
+except Exception:  # pragma: no cover
+    ZoneInfo = None
+    TZ = None
+
+APP_DIR = os.environ.get("APP_DIR", os.path.dirname(os.path.abspath(__file__)))
+DATA_DIR = os.environ.get("DATA_DIR", "/data")
+PORT = int(os.environ.get("PORT", "8090"))
+VERSION = "V1.3"
+UA = "Dashboard-Homeserver/1.0 (privat)"
+
+STATE_FILE = os.path.join(DATA_DIR, "state.json")
+CONFIG_FILE = os.path.join(DATA_DIR, "config.json")
+BACKUP_DIR = os.path.join(DATA_DIR, "sicherungen")
+
+DEFAULT_CONFIG = {
+    "ort": "Laßrönne",
+    "lat": 53.392,
+    "lon": 10.158,
+    "apple_id": "",
+    "apple_pw": "",          # app-spezifisches Passwort, wird nie ausgeliefert
+    "kalender_aus": [],      # Namen von Kalendern, die ausgeblendet werden
+    "tankerkoenig_key": "",
+    "sprit_sorte": "e5",
+    "sprit_radius": 10,
+    "sprit_favoriten": [],   # IDs der Lieblings-Tankstellen
+    "aktien": [
+        {"symbol": "BEI.DE", "name": "Beiersdorf"},
+        {"symbol": "HAG.DE", "name": "Hensoldt"},
+    ],
+    "motorraeder": [{"name": "CF Moto", "tuev": ""}, {"name": "Z650", "tuev": ""}],
+    "moto_min_temp": 10,
+    "moto_max_boe": 50,
+    "moto_max_regen_prob": 40,
+    "radio": {"name": "", "url": ""},
+    "radio_suche": "ffn 80902000",
+}
+SECRET_KEYS = {"apple_pw", "tankerkoenig_key"}
+
+lock = threading.Lock()
+cache = {}
+
+
+# ---------------------------------------------------------------- Hilfen
+def load_json(path, default):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+def save_json(path, data, private=False):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+    if private:
+        os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def get_config():
+    cfg = dict(DEFAULT_CONFIG)
+    cfg.update(load_json(CONFIG_FILE, {}))
+    return cfg
+
+
+def public_config(cfg):
+    out = {k: v for k, v in cfg.items() if k not in SECRET_KEYS}
+    out["hat_apple_pw"] = bool(cfg.get("apple_pw"))
+    out["hat_tankerkoenig_key"] = bool(cfg.get("tankerkoenig_key"))
+    out["version"] = VERSION
+    return out
+
+
+def http_get_json(url, headers=None, timeout=15):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, **(headers or {})})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def cached(key, seconds, fn, force=False):
+    now = time.time()
+    hit = cache.get(key)
+    if hit and not force and now - hit[0] < seconds:
+        return hit[1]
+    try:
+        val = fn()
+        cache[key] = (now, val)
+        return val
+    except Exception as e:
+        if hit:  # alten Stand liefern, wenn das Netz hakt
+            old = dict(hit[1]) if isinstance(hit[1], dict) else {"daten": hit[1]}
+            old["veraltet"] = True
+            old["fehler"] = str(e)
+            return old
+        raise
+
+
+# ---------------------------------------------------------------- Wetter
+def fetch_weather(cfg):
+    q = {
+        "latitude": cfg["lat"], "longitude": cfg["lon"], "timezone": "Europe/Berlin",
+        "forecast_days": 4, "past_days": 1, "wind_speed_unit": "kmh",
+        "current": "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,"
+                   "wind_speed_10m,wind_gusts_10m,wind_direction_10m,precipitation,is_day,"
+                   "pressure_msl,cloud_cover",
+        "hourly": "temperature_2m,apparent_temperature,precipitation_probability,precipitation,"
+                  "weather_code,wind_speed_10m,wind_gusts_10m,is_day,relative_humidity_2m",
+        "daily": "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,"
+                 "precipitation_sum,precipitation_probability_max,wind_gusts_10m_max,uv_index_max",
+    }
+    return http_get_json("https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode(q))
+
+
+def fetch_warnings(cfg):
+    d = http_get_json(f"https://api.brightsky.dev/alerts?lat={cfg['lat']}&lon={cfg['lon']}")
+    out = []
+    for a in d.get("alerts", []):
+        out.append({
+            "titel": a.get("headline_de") or a.get("event_de"),
+            "text": a.get("description_de"),
+            "stufe": a.get("severity"),  # minor, moderate, severe, extreme
+            "von": a.get("onset"), "bis": a.get("expires"),
+        })
+    return {"warnungen": out}
+
+
+# ---------------------------------------------------------------- Kalender (iCloud CalDAV)
+NS = {"d": "DAV:", "c": "urn:ietf:params:xml:ns:caldav", "a": "http://apple.com/ns/ical/"}
+
+
+def dav(method, url, auth, body, depth="0"):
+    req = urllib.request.Request(url, data=body.encode("utf-8"), method=method, headers={
+        "Authorization": auth, "Depth": depth, "User-Agent": UA,
+        "Content-Type": "application/xml; charset=utf-8"})
+    with urllib.request.urlopen(req, timeout=25) as r:
+        return ET.fromstring(r.read())
+
+
+def ical_unfold(text):
+    return re.sub(r"\r?\n[ \t]", "", text).splitlines()
+
+
+def ical_unescape(s):
+    return s.replace("\\n", " ").replace("\\N", " ").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\")
+
+
+def ical_time(value, params):
+    """Gibt (datetime lokal, ganztaegig) zurueck."""
+    if "VALUE=DATE" in params or re.fullmatch(r"\d{8}", value):
+        return dt.datetime.strptime(value[:8], "%Y%m%d"), True
+    if value.endswith("Z"):
+        t = dt.datetime.strptime(value, "%Y%m%dT%H%M%SZ").replace(tzinfo=dt.timezone.utc)
+        return (t.astimezone(TZ).replace(tzinfo=None) if TZ else t.replace(tzinfo=None)), False
+    t = dt.datetime.strptime(value[:15], "%Y%m%dT%H%M%S")
+    m = re.search(r"TZID=([^;:]+)", params)
+    if m and ZoneInfo and TZ:
+        try:
+            t = t.replace(tzinfo=ZoneInfo(m.group(1).strip('"'))).astimezone(TZ).replace(tzinfo=None)
+        except Exception:
+            pass
+    return t, False
+
+
+def parse_events(ics, kalender, farbe):
+    events, cur = [], None
+    for line in ical_unfold(ics):
+        if line == "BEGIN:VEVENT":
+            cur = {}
+        elif line == "END:VEVENT" and cur is not None:
+            if "start" in cur:
+                events.append(cur)
+            cur = None
+        elif cur is not None and ":" in line:
+            head, value = line.split(":", 1)
+            name, _, params = head.partition(";")
+            if name == "SUMMARY":
+                cur["titel"] = ical_unescape(value)
+            elif name == "LOCATION":
+                cur["ort"] = ical_unescape(value)
+            elif name in ("DTSTART", "DTEND"):
+                t, allday = ical_time(value, params)
+                cur["start" if name == "DTSTART" else "ende"] = t
+                if name == "DTSTART":
+                    cur["ganztags"] = allday
+            elif name == "STATUS" and value.upper() == "CANCELLED":
+                cur["abgesagt"] = True
+    out = []
+    for e in events:
+        if e.get("abgesagt"):
+            continue
+        ende = e.get("ende") or e["start"]
+        out.append({
+            "titel": e.get("titel", "(ohne Titel)"), "ort": e.get("ort", ""),
+            "start": e["start"].isoformat(timespec="minutes"),
+            "ende": ende.isoformat(timespec="minutes"),
+            "ganztags": e.get("ganztags", False), "kalender": kalender, "farbe": farbe,
+        })
+    return out
+
+
+def fetch_calendar(cfg):
+    if not cfg.get("apple_id") or not cfg.get("apple_pw"):
+        return {"eingerichtet": False, "termine": []}
+    auth = "Basic " + base64.b64encode(f"{cfg['apple_id']}:{cfg['apple_pw']}".encode()).decode()
+    base = "https://caldav.icloud.com/"
+    x = dav("PROPFIND", base, auth,
+            '<d:propfind xmlns:d="DAV:"><d:prop><d:current-user-principal/></d:prop></d:propfind>')
+    principal = x.find(".//d:current-user-principal/d:href", NS).text
+    x = dav("PROPFIND", urllib.parse.urljoin(base, principal), auth,
+            '<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">'
+            '<d:prop><c:calendar-home-set/></d:prop></d:propfind>')
+    home = urllib.parse.urljoin(base, x.find(".//c:calendar-home-set/d:href", NS).text)
+    x = dav("PROPFIND", home, auth,
+            '<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" '
+            'xmlns:a="http://apple.com/ns/ical/"><d:prop><d:resourcetype/><d:displayname/>'
+            '<a:calendar-color/><c:supported-calendar-component-set/></d:prop></d:propfind>', "1")
+    kalender = []
+    for resp in x.findall("d:response", NS):
+        prop = resp.find(".//d:prop", NS)
+        if prop is None or prop.find("d:resourcetype/c:calendar", NS) is None:
+            continue
+        comps = [c.get("name") for c in prop.findall("c:supported-calendar-component-set/c:comp", NS)]
+        if comps and "VEVENT" not in comps:
+            continue
+        name = (prop.findtext("d:displayname", "", NS) or "Kalender").strip()
+        farbe = (prop.findtext("a:calendar-color", "", NS) or "#3b82f6")[:7]
+        kalender.append((urllib.parse.urljoin(home, resp.findtext("d:href", "", NS)), name, farbe))
+
+    now = dt.datetime.now(dt.timezone.utc)
+    start = (now - dt.timedelta(days=1)).strftime("%Y%m%dT000000Z")
+    end = (now + dt.timedelta(days=400)).strftime("%Y%m%dT000000Z")  # gut ein Jahr voraus
+    query = ('<c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">'
+             f'<d:prop><c:calendar-data><c:expand start="{start}" end="{end}"/></c:calendar-data></d:prop>'
+             '<c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT">'
+             f'<c:time-range start="{start}" end="{end}"/></c:comp-filter></c:comp-filter></c:filter>'
+             '</c:calendar-query>')
+    termine, namen = [], []
+    aus = set(cfg.get("kalender_aus") or [])
+    for url, name, farbe in kalender:
+        namen.append({"name": name, "farbe": farbe, "aus": name in aus})
+        if name in aus:
+            continue
+        try:
+            x = dav("REPORT", url, auth, query, "1")
+        except urllib.error.HTTPError:
+            continue
+        for cd in x.iter("{urn:ietf:params:xml:ns:caldav}calendar-data"):
+            if cd.text:
+                termine += parse_events(cd.text, name, farbe)
+    termine.sort(key=lambda e: (e["start"][:10], not e["ganztags"], e["start"]))
+    # Doppelte (gleicher Titel/Start in mehreren Kalendern) entfernen
+    seen, uniq = set(), []
+    for t in termine:
+        k = (t["titel"], t["start"])
+        if k not in seen:
+            seen.add(k)
+            uniq.append(t)
+    return {"eingerichtet": True, "termine": uniq, "kalender": namen}
+
+
+# ---------------------------------------------------------------- Sprit, Aktien, Radio
+def fetch_fuel(cfg):
+    if not cfg.get("tankerkoenig_key"):
+        return {"eingerichtet": False, "tankstellen": []}
+    q = {"lat": cfg["lat"], "lng": cfg["lon"], "rad": cfg.get("sprit_radius", 10),
+         "sort": "dist", "type": "all", "apikey": cfg["tankerkoenig_key"]}
+    d = http_get_json("https://creativecommons.tankerkoenig.de/json/list.php?" + urllib.parse.urlencode(q))
+    if not d.get("ok"):
+        raise RuntimeError(d.get("message", "Tankerkönig-Fehler"))
+    sorte = cfg.get("sprit_sorte", "e5")
+    st = []
+    for s in d.get("stations", []):
+        preis = s.get(sorte)
+        if s.get("isOpen") and isinstance(preis, (int, float)) and preis > 0:
+            st.append({"id": s.get("id"), "name": (s.get("brand") or s.get("name") or "").strip() or s.get("name"),
+                       "ort": f"{s.get('street', '').title()} {s.get('houseNumber') or ''}, {s.get('place', '').title()}".strip(),
+                       "preis": preis, "km": s.get("dist"),
+                       "lat": s.get("lat"), "lng": s.get("lng")})
+    favs = set(cfg.get("sprit_favoriten") or [])
+    st.sort(key=lambda s: (s["preis"], s["km"]))
+    fav = [dict(s, fav=True) for s in st if s["id"] in favs]
+    rest = [dict(s, fav=False) for s in st if s["id"] not in favs][:4]
+    return {"eingerichtet": True, "sorte": sorte, "tankstellen": fav + rest}
+
+
+def fetch_stocks(cfg):
+    out = []
+    for a in cfg.get("aktien", []):
+        try:
+            d = http_get_json("https://query1.finance.yahoo.com/v8/finance/chart/"
+                              + urllib.parse.quote(a["symbol"]) + "?range=1d&interval=1d")
+            m = d["chart"]["result"][0]["meta"]
+            kurs, vortag = m.get("regularMarketPrice"), m.get("chartPreviousClose") or m.get("previousClose")
+            out.append({"name": a.get("name") or a["symbol"], "symbol": a["symbol"], "kurs": kurs,
+                        "waehrung": m.get("currency", "EUR"),
+                        "prozent": round((kurs - vortag) / vortag * 100, 2) if kurs and vortag else None})
+        except Exception as e:
+            out.append({"name": a.get("name") or a["symbol"], "symbol": a["symbol"], "fehler": str(e)})
+    return {"aktien": out}
+
+
+def search_radio(term):
+    q = urllib.parse.urlencode({"name": term, "limit": 20, "hidebroken": "true",
+                                "order": "clickcount", "reverse": "true"})
+    d = http_get_json("https://de1.api.radio-browser.info/json/stations/search?" + q)
+    return {"sender": [{"name": s["name"].strip(), "url": s.get("url_resolved") or s.get("url"),
+                        "logo": s.get("favicon"), "info": f"{s.get('codec', '')} {s.get('bitrate') or ''}".strip()}
+                       for s in d if (s.get("url_resolved") or s.get("url"))]}
+
+
+# ---------------------------------------------------------------- To-dos / Teile
+def empty_state():
+    return {"rev": 0, "todos": [], "teile": []}
+
+
+def write_state(new):
+    with lock:
+        cur = load_json(STATE_FILE, empty_state())
+        if int(new.get("rev", -1)) != int(cur.get("rev", 0)):
+            return False, cur
+        new["rev"] = int(cur.get("rev", 0)) + 1
+        new["geaendert"] = dt.datetime.now().isoformat(timespec="seconds")
+        save_json(STATE_FILE, new)
+        day = dt.date.today().isoformat()
+        os.makedirs(BACKUP_DIR, exist_ok=True)
+        save_json(os.path.join(BACKUP_DIR, f"state-{day}.json"), new)
+        files = sorted(f for f in os.listdir(BACKUP_DIR) if f.startswith("state-"))
+        for f in files[:-30]:
+            os.remove(os.path.join(BACKUP_DIR, f))
+        return True, new
+
+
+# ---------------------------------------------------------------- HTTP
+class Handler(BaseHTTPRequestHandler):
+    server_version = "Dashboard"
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def send(self, code, data, ctype="application/json; charset=utf-8"):
+        body = data if isinstance(data, bytes) else json.dumps(data, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        return json.loads(self.rfile.read(n).decode("utf-8") or "{}") if n else {}
+
+    def do_GET(self):
+        u = urllib.parse.urlparse(self.path)
+        qs = urllib.parse.parse_qs(u.query)
+        force = "neu" in qs
+        cfg = get_config()
+        try:
+            if u.path in ("/", "/index.html"):
+                with open(os.path.join(APP_DIR, "index.html"), "rb") as f:
+                    return self.send(200, f.read(), "text/html; charset=utf-8")
+            if u.path == "/api/ping":
+                return self.send(200, {"ok": True, "version": VERSION})
+            if u.path == "/api/config":
+                return self.send(200, public_config(cfg))
+            if u.path == "/api/state":
+                return self.send(200, load_json(STATE_FILE, empty_state()))
+            if u.path == "/api/wetter":
+                return self.send(200, cached("wetter", 900, lambda: fetch_weather(cfg), force))
+            if u.path == "/api/warnungen":
+                return self.send(200, cached("warn", 600, lambda: fetch_warnings(cfg), force))
+            if u.path == "/api/kalender":
+                return self.send(200, cached("kal", 300, lambda: fetch_calendar(cfg), force))
+            if u.path == "/api/sprit":
+                return self.send(200, cached("sprit", 600, lambda: fetch_fuel(cfg), force))
+            if u.path == "/api/aktien":
+                return self.send(200, cached("aktien", 600, lambda: fetch_stocks(cfg), force))
+            if u.path == "/api/radio/suche":
+                term = (qs.get("q") or [""])[0].strip()
+                return self.send(200, search_radio(term) if term else {"sender": []})
+            return self.send(404, {"fehler": "nicht gefunden"})
+        except urllib.error.HTTPError as e:
+            msg = "Anmeldung fehlgeschlagen – Apple-ID oder app-spezifisches Passwort prüfen" if e.code == 401 else f"HTTP {e.code}"
+            return self.send(502, {"fehler": msg})
+        except Exception as e:
+            return self.send(502, {"fehler": str(e)})
+
+    def do_POST(self):
+        u = urllib.parse.urlparse(self.path)
+        try:
+            data = self.body()
+            if u.path == "/api/state":
+                ok, st = write_state(data)
+                return self.send(200 if ok else 409, st)
+            if u.path == "/api/config":
+                with lock:
+                    cfg = get_config()
+                    for k, v in data.items():
+                        if k not in DEFAULT_CONFIG:
+                            continue
+                        if k in SECRET_KEYS and not v:
+                            continue  # leer = unveraendert lassen
+                        cfg[k] = v
+                    if data.get("apple_loeschen"):
+                        cfg["apple_pw"] = ""
+                    save_json(CONFIG_FILE, cfg, private=True)
+                cache.clear()
+                return self.send(200, public_config(cfg))
+            return self.send(404, {"fehler": "nicht gefunden"})
+        except Exception as e:
+            return self.send(400, {"fehler": str(e)})
+
+
+if __name__ == "__main__":
+    os.makedirs(DATA_DIR, exist_ok=True)
+    print(f"Dashboard {VERSION} auf Port {PORT}, Daten in {DATA_DIR}", flush=True)
+    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
