@@ -145,6 +145,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);flex:0 0 
 .results{max-height:220px;overflow:auto;margin-top:6px}
 .results button{display:block;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 9px;margin-bottom:4px}
 input[type=range]{width:100%;accent-color:var(--accent)}
+.vol{display:flex;align-items:center;gap:8px;margin-top:6px}
 
 /* Apps */
 .apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
@@ -209,21 +210,20 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
   <section class="tile" id="t-moto"><h2>🏍️ Motorrad-Check</h2><div id="moto"><span class="muted">Lade …</span></div></section>
   <section class="tile" id="t-woche"><h2>Termine – nächste 7 Tage <span class="r"><button class="btn" id="terminNeu" style="padding:3px 10px;margin-right:10px">+ Termin</button><button class="link small" id="kalNeu">jetzt abgleichen</button></span></h2><div id="woche"><span class="muted">Lade …</span></div></section>
   <section class="tile" id="t-todos"><h2>To-dos</h2><div id="todos"></div>
-    <form class="add" id="todoForm"><input id="todoIn" placeholder="Neues To-do …" autocomplete="off"><select id="todoPrio"><option value="hoch">vorrangig</option><option value="niedrig">nachrangig</option></select><button class="btn">+</button></form>
-  </section>
-  <section class="tile" id="t-einkauf"><h2>🛒 Technik-Einkaufsliste <span class="r"><button class="link small" id="clearBought">Gekaufte entfernen</button></span></h2><div id="einkauf"></div>
-    <form class="add" id="partForm"><input id="partIn" placeholder="Teil ohne Projekt …" autocomplete="off"><button class="btn">+</button></form>
+    <div class="hint" style="margin-top:6px">Teile für ein Projekt trägst du direkt beim To-do ein (🔩). Für ein Teil ohne Projekt rechts „🛒 Teil ohne Projekt“ wählen.</div>
+    <form class="add" id="todoForm"><input id="todoIn" placeholder="Neues To-do oder Teil zum Kaufen …" autocomplete="off"><select id="todoPrio"><option value="hoch">vorrangig</option><option value="niedrig">nachrangig</option><option value="teil">🛒 Teil ohne Projekt</option></select><button class="btn">+</button></form>
   </section>
   <section class="tile" id="t-musik"><h2>Musik</h2>
     <div class="music">
       <div class="mhalf"><div class="head">🟢 Spotify</div>
         <div class="radio-row"><img id="spotCover" alt="" style="width:46px;height:46px;border-radius:8px;object-fit:cover;display:none"><div class="nm"><b id="spotTitle">Spotify</b><span class="small muted" id="spotHint">Weiterhören, wo du aufgehört hast</span></div>
           <button class="ibtn" id="spotPrev" title="Zurück" hidden style="font-size:1.3em">⏮</button><button class="play" id="spotBtn" title="Abspielen">▶</button><button class="ibtn" id="spotNext" title="Weiter" hidden style="font-size:1.3em">⏭</button></div>
+        <div class="vol" id="spotVolRow" hidden><span title="Lautstärke Spotify">🔊</span><input type="range" id="spotVol" min="0" max="1" step="0.05" value="0.8" title="Lautstärke Spotify"></div>
         <div class="small" style="margin-top:6px"><button class="link small" id="spotLogin" hidden>Mit Spotify verbinden</button><button class="link small" id="spotLogout" hidden>Spotify trennen</button></div>
       </div>
       <div class="mhalf"><div class="head">📻 Radio <span class="r" style="margin-left:auto"><button class="link small" id="radioChange">Sender ändern</button></span></div>
         <div class="radio-row"><button class="play" id="radioBtn">▶</button><div class="nm"><b id="radioName">Kein Sender gewählt</b><span class="small muted" id="radioInfo"></span></div></div>
-        <input type="range" id="radioVol" min="0" max="1" step="0.05" value="0.8" title="Lautstärke">
+        <div class="vol"><span title="Lautstärke Radio">🔊</span><input type="range" id="radioVol" min="0" max="1" step="0.05" value="0.8" title="Lautstärke Radio"></div>
         <div id="radioSearch" hidden><form class="add" id="radioForm"><input id="radioQ" placeholder="Sender suchen, z. B. ffn" autocomplete="off"><button class="btn">Suchen</button></form><div class="results" id="radioRes"></div><div class="small muted" style="margin-top:8px">Oder Stream-Link direkt eintragen:</div><form class="add" id="radioLinkForm"><input id="radioLinkName" placeholder="Name" autocomplete="off" style="flex:0 0 32%"><input id="radioLink" placeholder="https://… (Audio-Link)" autocomplete="off" inputmode="url"><button class="btn">OK</button></form></div>
         <audio id="audio" preload="none"></audio>
       </div>
@@ -250,7 +250,9 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
     </fieldset>
     <fieldset><legend>Feuerwehr-Kalender (Alamos)</legend>
       <label>iCal-Links – einer pro Zeile</label><textarea name="ics_links" rows="3" id="icsLinks" autocomplete="off"></textarea>
-      <div class="hint">Die Links sind privat: Sie werden nur auf dem Pi gespeichert und nie wieder angezeigt. Leer lassen = gespeicherte Links behalten.</div>
+      <div class="hint">Die Links sind privat und werden nur gekürzt angezeigt. Leer lassen = gespeicherte Links behalten. Neue Links eintragen = <b>alle</b> bisherigen werden ersetzt, also immer die komplette Liste einfügen.</div>
+      <div id="icsListe" class="hint"></div>
+      <button type="button" class="link small" id="icsLoeschen">Alle gespeicherten Links löschen</button>
       <div class="two"><div><label>Eintragen in Kalender</label><select name="ics_ziel" id="icsZiel"></select></div><div><label>Abgleich</label><select name="ics_intervall_tage"><option value="1">täglich</option><option value="7">wöchentlich</option></select></div></div>
       <div class="hint" id="icsStatus"></div>
       <button type="button" class="btn sec2" id="icsJetzt" style="margin-top:6px">Jetzt abgleichen</button>
@@ -281,6 +283,7 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
     <label style="display:flex;gap:8px;align-items:center;color:var(--ink);margin-top:10px"><input type="checkbox" name="ganztags" style="width:18px"> ganztägig</label>
     <div class="two" id="terminZeit"><div><label>von</label><input name="von" type="time" value="09:00"></div><div><label>bis</label><input name="bis" type="time" value="10:00"></div></div>
     <label>Ort (optional)</label><input name="ort" autocomplete="off">
+    <div class="two"><div><label>Erinnerung</label><select name="er1" class="erSel"></select></div><div><label>2. Erinnerung</label><select name="er2" class="erSel"></select></div></div>
     <div class="hint">Der Termin landet direkt in deinem iPhone-Kalender.</div>
   </div>
   <div class="foot"><button class="btn sec2" value="cancel" formnovalidate>Abbrechen</button><button class="btn" value="save">Eintragen</button></div>
@@ -317,10 +320,10 @@ async function api(path, opts){
 
 /* ---------------- Layout ---------------- */
 const LAYOUTS = [
-  {min:2200, cols:[["t-wetter","t-moto"],["t-woche"],["t-todos","t-einkauf"],["t-musik","t-apps","t-blutdruck"],["t-sprit","t-vorrat","t-aktien"]]},
-  {min:1400, cols:[["t-wetter","t-moto"],["t-woche","t-sprit"],["t-todos","t-einkauf","t-vorrat"],["t-musik","t-apps","t-blutdruck","t-aktien"]]},
-  {min:900,  cols:[["t-wetter","t-moto","t-sprit","t-aktien"],["t-woche","t-musik","t-blutdruck"],["t-todos","t-einkauf","t-vorrat","t-apps"]]},
-  {min:0,    cols:[["t-wetter","t-moto","t-woche","t-todos","t-einkauf","t-musik","t-apps","t-sprit","t-aktien","t-vorrat","t-blutdruck"]]},
+  {min:2200, cols:[["t-wetter","t-moto"],["t-woche"],["t-todos"],["t-musik","t-apps","t-blutdruck"],["t-sprit","t-vorrat","t-aktien"]]},
+  {min:1400, cols:[["t-wetter","t-moto"],["t-woche","t-sprit"],["t-todos","t-vorrat"],["t-musik","t-apps","t-blutdruck","t-aktien"]]},
+  {min:900,  cols:[["t-wetter","t-moto","t-sprit","t-aktien"],["t-woche","t-musik","t-blutdruck"],["t-todos","t-vorrat","t-apps"]]},
+  {min:0,    cols:[["t-wetter","t-moto","t-woche","t-todos","t-musik","t-apps","t-sprit","t-aktien","t-vorrat","t-blutdruck"]]},
 ];
 let curLayout = -1;
 function layout(){
@@ -395,7 +398,7 @@ function renderWeather(){
     </div>
     <div class="hours">${hours}</div>
     <div class="days">${days}</div>
-    <div class="sun"><span>🌅 ${hm(sr)}</span><span>🌇 <b>${hm(ss)}</b></span><span class="muted">${hell}</span></div>`;
+    <div class="sun"><span>🔆 ${hm(sr)}</span><span><span style="color:#1e3a8a;font-weight:700">⏾</span> <b>${hm(ss)}</b></span><span class="muted">${hell}</span></div>`;
   $("#wetterStand").textContent = WX.veraltet ? "⚠ alter Stand" : "Stand "+hm(new Date());
 }
 
@@ -574,13 +577,14 @@ function renderTodos(){
   const done = STATE.todos.filter(t => t.done);
   $("#todos").innerHTML = sect("hoch","Vorrangig","#dc2626") + sect("niedrig","Nachrangig","#3b82f6")
     + (done.length?`<details style="margin-top:8px"><summary class="small muted">Erledigt (${done.length})</summary>${done.map(todoHtml).join("")}<button class="link small" onclick="clearDone()">Erledigte löschen</button></details>`:"");
-  // Einkaufsliste
-  const groups = {};
-  STATE.teile.forEach(p => { const t = STATE.todos.find(x=>x.id===p.todo); const g = t ? t.titel : "Ohne Projekt"; (groups[g] ||= []).push(p); });
-  const keys = Object.keys(groups).sort((a,b)=> (a==="Ohne Projekt")-(b==="Ohne Projekt") || a.localeCompare(b));
-  const openAll = STATE.teile.filter(p=>!p.done).length;
-  $("#einkauf").innerHTML = (keys.length ? keys.map(g => `<div class="grp">${esc(g)}</div>`+groups[g].sort((a,b)=>a.done-b.done).map(partRow).join("")).join("") : `<div class="empty">Liste ist leer. Teile kannst du direkt hier oder bei einem To-do (🔩) eintragen.</div>`)
-    + (openAll?`<div class="small muted" style="margin-top:8px">${openAll} Teil${openAll>1?"e":""} offen</div>`:"");
+  // Teile ohne Projekt + Einkaufsübersicht (frühere Technik-Einkaufsliste)
+  const lose = STATE.teile.filter(p => !STATE.todos.some(t => t.id === p.todo)).sort((a,b)=>a.done-b.done);
+  const openAll = STATE.teile.filter(p=>!p.done);
+  let extra = `<div class="sec">🛒 Teile ohne Projekt <span class="muted small">${lose.filter(p=>!p.done).length}</span>${lose.some(p=>p.done)?'<button class="link small" style="margin-left:auto" onclick="clearBought()">Gekaufte entfernen</button>':""}</div>`
+    + (lose.length ? lose.map(partRow).join("") : `<div class="empty">Keine.</div>`);
+  if (openAll.length) extra += `<details style="margin-top:8px"><summary class="small muted">🛒 Alles, was noch gekauft werden muss (${openAll.length})</summary>${
+    openAll.map(p => { const t = STATE.todos.find(x=>x.id===p.todo); return partRow(p).replace('<span>', `<span>${t?`<span class="muted small">${esc(t.titel)}: </span>`:""}`); }).join("")}</details>`;
+  $("#todos").insertAdjacentHTML("beforeend", extra);
 }
 window.setBike = (id, b) => save(s => { const t = s.todos.find(x=>x.id===id); if (t){ if (b) t.motorrad = b; else delete t.motorrad; } });
 window.toggleOpen = id => { open.has(id)?open.delete(id):open.add(id); renderTodos(); };
@@ -591,9 +595,10 @@ window.clearDone = () => save(s => { const ids = new Set(s.todos.filter(t=>t.don
 window.togglePart = id => save(s => { const p = s.teile.find(x=>x.id===id); if(p) p.done = !p.done; });
 window.delPart = id => save(s => { s.teile = s.teile.filter(x=>x.id!==id); });
 window.addPart = (ev, todo) => { ev.preventDefault(); const inp = ev.target.querySelector("input"); const v = inp.value.trim(); if(!v) return; open.add(todo); save(s => s.teile.push({id:uid(), name:v, todo, done:false})); };
-$("#todoForm").addEventListener("submit", ev => { ev.preventDefault(); const v = $("#todoIn").value.trim(); if(!v) return; $("#todoIn").value=""; const prio=$("#todoPrio").value; save(s => s.todos.push({id:uid(), titel:v, prio, done:false, erstellt:new Date().toISOString()})); });
-$("#partForm").addEventListener("submit", ev => { ev.preventDefault(); const v = $("#partIn").value.trim(); if(!v) return; $("#partIn").value=""; save(s => s.teile.push({id:uid(), name:v, todo:null, done:false})); });
-$("#clearBought").addEventListener("click", () => save(s => { s.teile = s.teile.filter(p=>!p.done); }));
+$("#todoForm").addEventListener("submit", ev => { ev.preventDefault(); const v = $("#todoIn").value.trim(); if(!v) return; $("#todoIn").value=""; const prio=$("#todoPrio").value;
+  if (prio === "teil") save(s => s.teile.push({id:uid(), name:v, todo:null, done:false}));
+  else save(s => s.todos.push({id:uid(), titel:v, prio, done:false, erstellt:new Date().toISOString()})); });
+window.clearBought = () => save(s => { s.teile = s.teile.filter(p => p.done ? s.todos.some(t => t.id === p.todo) : true); });
 
 /* ---------------- Musik ---------------- */
 const audio = $("#audio");
@@ -674,7 +679,7 @@ async function spCallback(){
 function spUI(st){
   const connected = !!spLS.get();
   $("#spotLogin").hidden = MOBILE || connected || !CFG?.spotify_client_id; $("#spotLogout").hidden = MOBILE || !connected;
-  $("#spotPrev").hidden = $("#spotNext").hidden = MOBILE || !connected;
+  $("#spotPrev").hidden = $("#spotNext").hidden = $("#spotVolRow").hidden = MOBILE || !connected;
   if (st && st.track_window?.current_track){
     const tr = st.track_window.current_track;
     $("#spotTitle").textContent = tr.name; $("#spotHint").textContent = tr.artists.map(a=>a.name).join(", ");
@@ -688,7 +693,7 @@ function spUI(st){
 function spInit(){
   if (MOBILE || DEMO || !spLS.get()) { spUI(); return; }
   window.onSpotifyWebPlaybackSDKReady = () => {
-    SP.player = new Spotify.Player({ name: "Dashboard", volume: 0.8, getOAuthToken: async cb => cb(await spAccess()) });
+    SP.player = new Spotify.Player({ name: "Dashboard", volume: +$("#spotVol").value, getOAuthToken: async cb => cb(await spAccess()) });
     SP.player.addListener("ready", ({device_id}) => { SP.device = device_id; SP.ready = true; spUI(); });
     SP.player.addListener("not_ready", () => { SP.ready = false; });
     SP.player.addListener("player_state_changed", st => { if (!st) return; SP.paused = st.paused; if (!st.paused) stopRadio(); spUI(st); });
@@ -698,6 +703,8 @@ function spInit(){
   const s = document.createElement("script"); s.src = "https://sdk.scdn.co/spotify-player.js"; document.head.appendChild(s);
   spUI();
 }
+try { const v = localStorage.getItem("spvol"); if (v) $("#spotVol").value = v; } catch(_){}
+$("#spotVol").addEventListener("input", e => { SP.player?.setVolume(+e.target.value); try { localStorage.setItem("spvol", e.target.value); } catch(_){} });
 $("#spotLogin").addEventListener("click", spLogin);
 $("#spotLogout").addEventListener("click", () => { spLS.set(null); SP.player?.disconnect(); SP.player = null; SP.paused = true; spUI(); });
 $("#spotPrev").addEventListener("click", () => SP.player?.previousTrack());
@@ -796,6 +803,8 @@ window.openCfg = () => {
   f.elements.ics_intervall_tage.value = String(CFG.ics_intervall_tage || 7);
   f.elements.ics_links.value = ""; f.elements.ics_links.placeholder = CFG.ics_anzahl ? `${CFG.ics_anzahl} Link(s) gespeichert` : "https://calsync.alamos-gmbh.com/…/cal.ics";
   icsStatusText();
+  $("#icsListe").innerHTML = (CFG.ics_kurz||[]).map((l,i) => `${i+1}. ${esc(l)}`).join("<br>");
+  $("#icsLoeschen").hidden = !CFG.ics_anzahl;
   f.elements.finanz_url.value = CFG.finanz_url || "";
   f.elements.motorraeder.value = (CFG.motorraeder||[]).map(b => b.name + (b.tuev ? " " + b.tuev.slice(5)+"/"+b.tuev.slice(0,4) : "")).join("\n");
   f.elements.aktien.value = (CFG.aktien||[]).map(a => a.symbol+" "+(a.name||"")).join("\n");
@@ -826,6 +835,12 @@ function icsStatusText(){
     s.fehler ? "⚠ Letzter Abgleich fehlgeschlagen: " + s.fehler :
     s.letzter ? `Letzter Abgleich: ${parseLocal(s.letzter).toLocaleString("de-DE",{dateStyle:"short",timeStyle:"short"})} · ${s.gesamt} Termine, ${s.neu} neu, ${s.geaendert} geändert, ${s.geloescht} gelöscht` : "Noch nicht abgeglichen.";
 }
+$("#icsLoeschen").addEventListener("click", async () => {
+  if (!confirm("Alle gespeicherten Alamos-Links löschen? Bereits eingetragene Termine bleiben im Kalender.")) return;
+  try { CFG = await api("/api/config", {ics_loeschen:true}); $("#icsListe").innerHTML = ""; $("#icsLoeschen").hidden = true;
+    $("#cfgForm").elements.ics_links.placeholder = "https://calsync.alamos-gmbh.com/…/cal.ics"; icsStatusText(); toast("Links gelöscht"); }
+  catch(e){ toast("Nicht gelöscht: " + e.message); }
+});
 $("#icsJetzt").addEventListener("click", async () => {
   $("#icsStatus").textContent = "Gleiche ab …";
   try { const st = await api("/api/alamos/abgleich", {}); CFG.ics_status = st; icsStatusText(); loadCalendar(true); }
@@ -835,13 +850,17 @@ $("#terminNeu").addEventListener("click", () => {
   const f = $("#terminForm"); f.reset();
   f.elements.datum.value = dkey(new Date());
   $("#terminKal").innerHTML = (window.KAL||[]).filter(k=>!k.aus).map(k => `<option ${k.name===CFG.termin_kalender?"selected":""}>${esc(k.name)}</option>`).join("") || "<option>Kalender</option>";
-  $("#terminZeit").hidden = false; $("#terminDlg").showModal(); f.elements.titel.focus();
+  $("#terminZeit").hidden = false; fillEr(false); $("#terminDlg").showModal(); f.elements.titel.focus();
 });
-$("#terminForm").elements.ganztags.addEventListener("change", e => { $("#terminZeit").hidden = e.target.checked; });
+const ER_ZEIT = [["","Keine"],["PT0S","Zum Zeitpunkt"],["-PT5M","5 Minuten vorher"],["-PT15M","15 Minuten vorher"],["-PT30M","30 Minuten vorher"],["-PT1H","1 Stunde vorher"],["-PT2H","2 Stunden vorher"],["-P1D","1 Tag vorher"],["-P2D","2 Tage vorher"],["-P7D","1 Woche vorher"]];
+const ER_GANZ = [["","Keine"],["PT9H","Am Tag (9:00)"],["-PT15H","1 Tag vorher (9:00)"],["-P1DT15H","2 Tage vorher (9:00)"],["-P6DT15H","1 Woche vorher (9:00)"]];
+function fillEr(ganz){ document.querySelectorAll("#terminForm .erSel").forEach((s,i) => { const keep = s.value; s.innerHTML = (ganz?ER_GANZ:ER_ZEIT).map(([v,t]) => `<option value="${v}">${t}</option>`).join(""); s.value = (ganz?ER_GANZ:ER_ZEIT).some(o=>o[0]===keep) ? keep : ""; }); }
+$("#terminForm").elements.ganztags.addEventListener("change", e => { $("#terminZeit").hidden = e.target.checked; fillEr(e.target.checked); });
 $("#terminDlg").addEventListener("close", async () => {
   if ($("#terminDlg").returnValue !== "save") return;
   const f = $("#terminForm"), d = {titel:f.elements.titel.value, datum:f.elements.datum.value, ganztags:f.elements.ganztags.checked,
-    von:f.elements.von.value, bis:f.elements.bis.value, ort:f.elements.ort.value, kalender:f.elements.kalender.value};
+    von:f.elements.von.value, bis:f.elements.bis.value, ort:f.elements.ort.value, kalender:f.elements.kalender.value,
+    erinnerungen:[f.elements.er1.value, f.elements.er2.value].filter(Boolean)};
   try { const r = await api("/api/termin", d); toast("Termin eingetragen in „" + r.kalender + "“"); loadCalendar(true); }
   catch(e){ toast("Nicht eingetragen: " + e.message); }
 });
@@ -894,7 +913,7 @@ function demoApi(path, body){
   return Promise.reject(new Error("unbekannt"));
 }
 const DEMO_CFG = {ort:"Laßrönne", lat:53.392, lon:10.158, moto_min_temp:10, moto_max_boe:50, moto_max_regen_prob:40, sprit_sorte:"e5", sprit_radius:10, sprit_favoriten:["s5"], motorraeder:[{name:"CF Moto",tuev:"2027-02"},{name:"Z650",tuev:"2027-06"}],
-  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", hat_apple_pw:true, ics_anzahl:5, ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V1.4"};
+  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-j4zu…/cal.ics","…/private-ZGjM…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V1.5"};
 let DEMO_STATE = {rev:1, todos:[
   {id:"a1", titel:"Klingel draußen reparieren", prio:"hoch", done:false},
   {id:"a2", titel:"Kameras im Außenbereich montieren", prio:"hoch", done:false},

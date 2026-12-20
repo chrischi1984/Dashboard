@@ -33,7 +33,7 @@ PORT = int(os.environ.get("PORT", "8090"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 VORRAT_URL = os.environ.get("VORRAT_URL", "http://127.0.0.1:8080")
 BLUTDRUCK_URL = os.environ.get("BLUTDRUCK_URL", "http://127.0.0.1:8000")
-VERSION = "V1.4"
+VERSION = "V1.5"
 UA = "Dashboard-Homeserver/1.0 (privat)"
 
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
@@ -104,7 +104,10 @@ def public_config(cfg):
     out = {k: v for k, v in cfg.items() if k not in SECRET_KEYS}
     out["hat_apple_pw"] = bool(cfg.get("apple_pw"))
     out["hat_tankerkoenig_key"] = bool(cfg.get("tankerkoenig_key"))
-    out["ics_anzahl"] = len([l for l in (cfg.get("ics_links") or "").splitlines() if l.strip()])
+    links = [l.strip() for l in (cfg.get("ics_links") or "").splitlines() if l.strip()]
+    out["ics_anzahl"] = len(links)
+    # nur gekürzt anzeigen, damit der private Teil nicht auf dem Bildschirm steht
+    out["ics_kurz"] = ["…/" + (m.group(1) + "…" if (m := re.search(r"(private-\w{4})", l)) else l[-12:]) + "/cal.ics" for l in links]
     st = load_json(SYNC_FILE, {})
     out["ics_status"] = {k: st.get(k) for k in ("letzter", "neu", "geaendert", "geloescht", "fehler", "gesamt")}
     out["version"] = VERSION
@@ -356,8 +359,13 @@ def create_event(cfg, d):
             raise RuntimeError("Das Ende muss nach dem Beginn liegen")
         zeit = f"DTSTART:{utc(von)}\r\nDTEND:{utc(bis)}"
     ort = f"LOCATION:{ical_escape(d.get('ort'))}\r\n" if (d.get("ort") or "").strip() else ""
+    alarme = ""
+    for trig in (d.get("erinnerungen") or [])[:2]:  # z. B. "-PT1H", "-P1D", "PT9H" (ganztägig: 9 Uhr am Tag)
+        if trig and re.fullmatch(r"-?P(\d+D)?(T(\d+H)?(\d+M)?)?", trig) and trig not in ("P", "-P", "PT", "-PT"):
+            alarme += ("BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Erinnerung\r\n"
+                       f"TRIGGER:{trig}\r\nEND:VALARM\r\n")
     ics = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Dashboard//DE\r\nBEGIN:VEVENT\r\n"
-           f"UID:{uid}\r\nDTSTAMP:{stamp}\r\n{zeit}\r\nSUMMARY:{ical_escape(titel)}\r\n{ort}"
+           f"UID:{uid}\r\nDTSTAMP:{stamp}\r\n{zeit}\r\nSUMMARY:{ical_escape(titel)}\r\n{ort}{alarme}"
            "END:VEVENT\r\nEND:VCALENDAR\r\n")
     caldav_write("PUT", url.rstrip("/") + "/" + uid.replace("@", "-") + ".ics", auth, ics)
     cache.pop("kal", None)
@@ -791,6 +799,8 @@ class Handler(BaseHTTPRequestHandler):
                         cfg[k] = v
                     if data.get("apple_loeschen"):
                         cfg["apple_pw"] = ""
+                    if data.get("ics_loeschen"):
+                        cfg["ics_links"] = ""
                     save_json(CONFIG_FILE, cfg, private=True)
                 cache.clear()
                 return self.send(200, public_config(cfg))
