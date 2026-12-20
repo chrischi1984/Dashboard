@@ -38,7 +38,7 @@ header .ort{opacity:.75;font-size:.9em}
 header .spacer{flex:1}
 .hbtn{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:10px;padding:7px 12px}
 .hbtn:hover{background:rgba(255,255,255,.24)}
-@media (max-width:600px){header{flex-wrap:wrap;gap:10px}header .uhr{font-size:1.7em}header .datum{font-size:.95em}.demo{order:9;flex-basis:100%;text-align:center}}
+@media (max-width:600px){header{flex-wrap:wrap;gap:8px;margin-bottom:10px}header .uhr{font-size:1.6em}header>div:nth-child(2){min-width:0;flex:0 1 auto}header .datum,header .ort{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}header .datum{font-size:.9em}header .ort{font-size:.8em}header .hbtn{padding:6px 10px}.demo{order:9;flex-basis:100%;text-align:center}}
 .demo{background:var(--warn);color:#3b2600;border-radius:8px;padding:3px 9px;font-size:.8em;font-weight:600}
 #warnbar{display:none;margin:0 0 var(--gap)}
 #warnbar .w{border-radius:var(--r);padding:10px 14px;margin-bottom:8px;font-weight:600;display:flex;gap:10px;align-items:flex-start;cursor:pointer}
@@ -119,6 +119,10 @@ a{color:var(--accent)}
 .badge.open{background:#fde68a;color:#6b4500}
 .ibtn{background:transparent;border:0;padding:3px 5px;border-radius:6px;color:var(--mute);font-size:1em;line-height:1}
 .ibtn:hover{background:rgba(0,0,0,.08);color:var(--ink)}
+.ibtn sup{font-size:.62em;font-weight:700;color:var(--bg);margin-left:1px}
+.erin{margin:4px 0 6px 30px;padding:6px 8px;border-radius:10px;background:rgba(255,255,255,.55);display:flex;flex-direction:column;gap:4px}
+.erin .er{display:flex;align-items:center;gap:8px;font-size:.92em}.erin .er.weg{opacity:.5}
+.erin form{display:flex;gap:6px;align-items:center}.erin input[type=datetime-local]{flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;padding:4px 6px;background:#fff;font:inherit}
 input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);flex:0 0 auto}
 .parts{padding:0 10px 8px 36px}
 .part{display:flex;align-items:center;gap:6px;padding:3px 0}
@@ -332,7 +336,7 @@ const LAYOUTS = [
   {min:2200, cols:[["t-wetter","t-moto"],["t-woche"],["t-todos"],["t-musik","t-apps","t-blutdruck"],["t-sprit","t-vorrat","t-aktien"]]},
   {min:1400, cols:[["t-wetter","t-moto"],["t-woche","t-sprit"],["t-todos","t-vorrat"],["t-musik","t-apps","t-blutdruck","t-aktien"]]},
   {min:900,  cols:[["t-wetter","t-moto","t-sprit","t-aktien"],["t-woche","t-musik","t-blutdruck"],["t-todos","t-vorrat","t-apps"]]},
-  {min:0,    cols:[["t-wetter","t-moto","t-woche","t-todos","t-musik","t-apps","t-sprit","t-aktien","t-vorrat","t-blutdruck"]]},
+  {min:0,    cols:[["t-woche","t-todos","warnbar","t-wetter","t-moto","t-musik","t-apps","t-sprit","t-aktien","t-vorrat","t-blutdruck"]]},  // Handy: Kalender, To-dos, dann Warnungen
 ];
 let curLayout = -1;
 function layout(){
@@ -340,6 +344,7 @@ function layout(){
   if (i === curLayout) return; curLayout = i;
   const grid = $("#grid"), pool = $("#pool");
   [...grid.querySelectorAll(".tile")].forEach(t => pool.appendChild(t));
+  grid.before($("#warnbar"));  // Warnungen stehen sonst über allen Kacheln
   grid.innerHTML = "";
   LAYOUTS[i].cols.forEach(ids => { const c = document.createElement("div"); c.className="col"; ids.forEach(id => c.appendChild(document.getElementById(id))); grid.appendChild(c); });
 }
@@ -349,7 +354,9 @@ window.addEventListener("resize", layout);
 function clock(){
   const d = new Date();
   $("#uhr").textContent = hm(d);
-  $("#datum").textContent = TAGE_LANG[d.getDay()]+", "+d.getDate()+". "+MON[d.getMonth()]+" "+d.getFullYear();
+  $("#datum").textContent = innerWidth < 600  // Handy: kurz, damit Uhr, Datum und Knöpfe in eine Zeile passen
+    ? TAGE[d.getDay()]+", "+d.getDate()+". "+MON[d.getMonth()].slice(0,3)+(MON[d.getMonth()].length>4?".":"")+" "+d.getFullYear()
+    : TAGE_LANG[d.getDay()]+", "+d.getDate()+". "+MON[d.getMonth()]+" "+d.getFullYear();
   if (CFG) $("#ortzeile").textContent = CFG.ort;
 }
 
@@ -564,17 +571,38 @@ function partsOf(id){ return STATE.teile.filter(p => p.todo === id); }
 function amazon(name){ return `https://www.amazon.de/s?k=${encodeURIComponent(name)}`; }
 function partRow(p){
   return `<div class="part ${p.done?"done":""}"><input type="checkbox" ${p.done?"checked":""} onchange="togglePart('${p.id}')" title="gekauft"><span>${esc(p.name)}</span>
-    <a class="amz" href="${amazon(p.name)}" target="_blank" rel="noopener" title="Bei Amazon suchen">amazon</a><button class="ibtn" onclick="delPart('${p.id}')" title="Löschen">✕</button></div>`;
+    <a class="amz" href="${amazon(p.name)}" target="_blank" rel="noopener" title="Bei Amazon suchen">amazon</a>${erBtn("p",p)}<button class="ibtn" onclick="delPart('${p.id}')" title="Löschen">✕</button></div>${erBlock("p",p)}`;
 }
+/* Erinnerungen (Push) an To-dos und Teilen */
+const erOpen = new Set();
+const erListe = it => it.erinnerungen || [];
+function erBtn(k, it){
+  const n = erListe(it).filter(e => !e.gesendet).length;
+  return `<button class="ibtn" onclick="toggleEr('${k}','${it.id}')" title="Erinnerungen">🕒${n?`<sup>${n}</sup>`:""}</button>`;
+}
+function erZeit(z){ const d = new Date(z); return `${TAGE[d.getDay()]} ${d.getDate()}.${d.getMonth()+1}.${d.getFullYear()!==new Date().getFullYear()?d.getFullYear():""} ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`; }
+function erVorschlag(){ const d = new Date(); d.setDate(d.getDate()+1); d.setHours(9,0,0,0); const p = n => String(n).padStart(2,"0"); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T09:00`; }
+function erBlock(k, it){
+  if (!erOpen.has(k+it.id)) return "";
+  const l = [...erListe(it)].sort((a,b)=>a.zeit.localeCompare(b.zeit));
+  return `<div class="erin">${l.map(e => `<div class="er ${e.gesendet?"weg":""}">🕒 <span style="flex:1">${erZeit(e.zeit)}${e.gesendet?" · gesendet":""}</span><button class="ibtn" onclick="delEr('${k}','${it.id}','${e.id}')" title="Erinnerung löschen">✕</button></div>`).join("") || `<div class="small muted">Noch keine Erinnerung.</div>`}
+    <form onsubmit="addEr(event,'${k}','${it.id}')"><input type="datetime-local" value="${erVorschlag()}" required><button class="btn" title="Erinnerung hinzufügen">+</button></form></div>`;
+}
+const erItem = (s, k, id) => (k === "t" ? s.todos : s.teile).find(x => x.id === id);
+window.toggleEr = (k, id) => { erOpen.has(k+id) ? erOpen.delete(k+id) : erOpen.add(k+id); renderTodos(); };
+window.addEr = (ev, k, id) => { ev.preventDefault(); const v = ev.target.querySelector("input").value; if (!v) return;
+  if (new Date(v) <= new Date()) { toast("Die Zeit liegt in der Vergangenheit"); return; }
+  save(s => { const it = erItem(s, k, id); if (it) (it.erinnerungen = it.erinnerungen || []).push({id: uid(), zeit: v.slice(0,16)}); }); toast("Erinnerung gesetzt: " + erZeit(v)); };
+window.delEr = (k, id, eid) => save(s => { const it = erItem(s, k, id); if (it) it.erinnerungen = erListe(it).filter(e => e.id !== eid); });
 function todoHtml(t){
   const ps = partsOf(t.id), openN = ps.filter(p=>!p.done).length;
   const isOpen = open.has(t.id);
   return `<div class="todo ${t.done?"done":""}"><div class="row"><input type="checkbox" ${t.done?"checked":""} onchange="toggleTodo('${t.id}')">
     <span class="ttl" onclick="toggleOpen('${t.id}')">${t.motorrad?`<span title="${esc(t.motorrad)}">🏍️ </span>`:""}${esc(t.titel)}</span>
     ${ps.length?`<span class="badge ${openN?"open":""}" onclick="toggleOpen('${t.id}')">${openN?openN+" Teil"+(openN>1?"e":"")+" fehlt":"Teile ✓"}</span>`:""}
-    <button class="ibtn" onclick="toggleOpen('${t.id}')" title="Teile">${isOpen?"▴":"🔩"}</button>
+    <button class="ibtn" onclick="toggleOpen('${t.id}')" title="Teile">${isOpen?"▴":"🔩"}</button>${erBtn("t",t)}
     <button class="ibtn" onclick="movePrio('${t.id}')" title="${t.prio==="hoch"?"nach nachrangig":"nach vorrangig"}">${t.prio==="hoch"?"↓":"↑"}</button>
-    <button class="ibtn" onclick="delTodo('${t.id}')" title="Löschen">✕</button></div>
+    <button class="ibtn" onclick="delTodo('${t.id}')" title="Löschen">✕</button></div>${erBlock("t",t)}
     ${isOpen?`<div class="parts">${(CFG.motorraeder||[]).length?`<div class="part"><span class="small muted">Motorrad:</span><select onchange="setBike('${t.id}',this.value)" style="border:1px solid var(--line);border-radius:8px;padding:3px 6px;background:#fff"><option value="">–</option>${CFG.motorraeder.map(b=>`<option ${t.motorrad===b.name?"selected":""}>${esc(b.name)}</option>`).join("")}</select></div>`:""}${ps.map(partRow).join("")||'<div class="empty">Noch keine Teile.</div>'}
       <form class="add" onsubmit="addPart(event,'${t.id}')"><input placeholder="Teil hinzufügen …" autocomplete="off"><button class="btn">+</button></form></div>`:""}</div>`;
 }
@@ -764,9 +792,9 @@ $("#pushAn").addEventListener("click", async () => {
   try {
     if (await Notification.requestPermission() !== "granted") return pushStatus();
     const reg = await navigator.serviceWorker.ready, {key} = await api("/api/push/key");
-    let sub = await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe();
+    let sub = await reg.pushManager.getSubscription(), alt = sub ? sub.endpoint : null; if (sub) await sub.unsubscribe();
     sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:b64ToBytes(key)});
-    await api("/api/push/subscribe", sub.toJSON()); toast("Push-Mitteilungen eingeschaltet");
+    await api("/api/push/subscribe", {...sub.toJSON(), alt}); toast("Push-Mitteilungen eingeschaltet");
   } catch(e){ toast("Einschalten fehlgeschlagen: " + e.message); }
   pushStatus();
 });
@@ -962,7 +990,7 @@ function demoApi(path, body){
   return Promise.reject(new Error("unbekannt"));
 }
 const DEMO_CFG = {ort:"Laßrönne", lat:53.392, lon:10.158, moto_min_temp:10, moto_max_boe:50, moto_max_regen_prob:40, sprit_sorte:"e5", sprit_radius:10, sprit_favoriten:["s5"], motorraeder:[{name:"CF Moto",tuev:"2026-12"},{name:"Z650",tuev:"2026-11"},{name:"Auto Mama",tuev:"2027-06"}],
-  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-abcd…/cal.ics","…/private-wxyz…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V1.6"};
+  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-abcd…/cal.ics","…/private-wxyz…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V1.7"};
 let DEMO_STATE = {rev:1, todos:[
   {id:"a1", titel:"Klingel draußen reparieren", prio:"hoch", done:false},
   {id:"a2", titel:"Kameras im Außenbereich montieren", prio:"hoch", done:false},

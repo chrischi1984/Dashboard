@@ -33,7 +33,7 @@ PORT = int(os.environ.get("PORT", "8090"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 VORRAT_URL = os.environ.get("VORRAT_URL", "http://127.0.0.1:8080")
 BLUTDRUCK_URL = os.environ.get("BLUTDRUCK_URL", "http://127.0.0.1:8000")
-VERSION = "V1.6"
+VERSION = "V1.7"
 UA = "Dashboard-Homeserver/1.0 (privat)"
 
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
@@ -566,6 +566,59 @@ def check_tuev(cfg, jetzt=None):
     return gesendet
 
 
+
+# ---------------------------------------------------------------- Erinnerungen an To-dos und Teile (Push)
+def check_erinnerungen(jetzt=None):
+    """Schickt fällige Erinnerungen (je To-do/Teil beliebig viele) einmalig als Push-Mitteilung."""
+    jetzt = jetzt or dt.datetime.now()
+    jetzt_s = jetzt.strftime("%Y-%m-%dT%H:%M")
+    zu_alt = (jetzt - dt.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M")
+    with lock:
+        st = load_json(STATE_FILE, empty_state())
+    todos = {t.get("id"): t for t in st.get("todos", [])}
+    erledigt = set()
+    for art, liste in (("todo", st.get("todos", [])), ("teil", st.get("teile", []))):
+        for it in liste:
+            if it.get("done"):
+                continue
+            for e in it.get("erinnerungen") or []:
+                z = e.get("zeit") or ""
+                if e.get("gesendet") or not z or z > jetzt_s:
+                    continue
+                if z < zu_alt:  # z. B. Pi war aus: nicht mehr nachschicken
+                    erledigt.add(e.get("id"))
+                    continue
+                if art == "todo":
+                    n = send_push("⏰ Erinnerung", it.get("titel", ""), "erinnerung-" + str(e.get("id")))
+                else:
+                    pr = todos.get(it.get("todo"))
+                    text = it.get("name", "") + (f" – für „{pr.get('titel')}“" if pr else "")
+                    n = send_push("⏰ Kaufen", text, "erinnerung-" + str(e.get("id")))
+                if n > 0:
+                    erledigt.add(e.get("id"))
+    if not erledigt:
+        return 0
+    with lock:
+        cur = load_json(STATE_FILE, empty_state())
+        for liste in (cur.get("todos", []), cur.get("teile", [])):
+            for it in liste:
+                for e in it.get("erinnerungen") or []:
+                    if e.get("id") in erledigt:
+                        e["gesendet"] = jetzt.isoformat(timespec="minutes")
+        cur["rev"] = int(cur.get("rev", 0)) + 1
+        save_json(STATE_FILE, cur)
+    return len(erledigt)
+
+
+def erinnerung_loop():
+    while True:
+        try:
+            check_erinnerungen()
+        except Exception:
+            pass
+        time.sleep(60 - dt.datetime.now().second + 2)  # kurz nach jeder vollen Minute
+
+
 def sync_loop():
     while True:
         try:
@@ -950,7 +1003,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not (isinstance(data, dict) and str(data.get("endpoint", "")).startswith("https://") and data.get("keys")):
                     return self.send(400, {"fehler": "ungültiges Abo"})
                 with lock:
-                    subs = [x for x in load_json(PUSH_FILE, []) if x.get("endpoint") != data["endpoint"]]
+                    weg = {data["endpoint"], data.get("alt")}  # altes Abo vom selben Gerät mit entfernen
+                    subs = [x for x in load_json(PUSH_FILE, []) if x.get("endpoint") not in weg]
                     subs.append({"endpoint": data["endpoint"], "keys": data["keys"]})
                     save_json(PUSH_FILE, subs, private=True)
                 return self.send(200, {"geraete": len(subs)})
@@ -988,5 +1042,6 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     os.makedirs(DATA_DIR, exist_ok=True)
     threading.Thread(target=sync_loop, daemon=True).start()
+    threading.Thread(target=erinnerung_loop, daemon=True).start()
     print(f"Dashboard {VERSION} auf Port {PORT}, Daten in {DATA_DIR}", flush=True)
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
