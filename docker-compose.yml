@@ -10,8 +10,9 @@ services:
       - APP_DIR=/app
       - DATA_DIR=/data
       - PORT=8090
+      - HOST=127.0.0.1
     volumes:
       - ./:/app:ro
       - ${HOME}/dashboard-daten:/data
-    ports:
-      - "127.0.0.1:8090:8090"
+    # Host-Netz, damit das Dashboard Vorrat (Port 8080) und Blutdruck (Port 8000) erreicht
+    network_mode: host

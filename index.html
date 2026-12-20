@@ -134,7 +134,8 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);flex:0 0 
 .grp{font-size:.8em;font-weight:700;color:var(--mute);margin:8px 0 2px;text-transform:uppercase;letter-spacing:.05em}
 
 /* Musik */
-.music{display:grid;grid-template-rows:1fr 1fr;gap:10px}
+.music{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.mhalf{min-width:0}
 .mhalf{background:var(--tile2);border-radius:12px;padding:10px 12px}
 .mhalf .head{display:flex;align-items:center;gap:8px;font-weight:700;margin-bottom:6px}
 .play{width:46px;height:46px;border-radius:50%;border:0;background:var(--accent);color:#fff;font-size:1.2em;flex:0 0 auto}
@@ -160,6 +161,11 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .star.on{color:#f59e0b}
 .price{font-weight:700;font-variant-numeric:tabular-nums;font-size:1.1em}
 .price sup{font-size:.6em}
+.bd{display:flex;align-items:center;gap:10px;padding:5px 0;border-bottom:1px solid var(--line)}
+.bd:last-child{border-bottom:0}
+.bd .dot{width:12px;height:12px;border-radius:50%;flex:0 0 auto}
+.bd .val{font-weight:700;font-size:1.15em;font-variant-numeric:tabular-nums}
+.next{background:var(--tile2);border-radius:10px;padding:8px 10px;margin-bottom:8px;font-weight:600}
 .up{color:var(--gut)}.down{color:var(--bad)}
 
 /* Dialog */
@@ -201,7 +207,7 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
 <div id="pool" hidden>
   <section class="tile" id="t-wetter"><h2>Wetter <span class="r small" id="wetterStand"></span></h2><div id="wetter"><span class="muted">Lade …</span></div></section>
   <section class="tile" id="t-moto"><h2>🏍️ Motorrad-Check</h2><div id="moto"><span class="muted">Lade …</span></div></section>
-  <section class="tile" id="t-woche"><h2>Termine – nächste 7 Tage <span class="r"><button class="link small" id="kalNeu">jetzt abgleichen</button></span></h2><div id="woche"><span class="muted">Lade …</span></div></section>
+  <section class="tile" id="t-woche"><h2>Termine – nächste 7 Tage <span class="r"><button class="btn" id="terminNeu" style="padding:3px 10px;margin-right:10px">+ Termin</button><button class="link small" id="kalNeu">jetzt abgleichen</button></span></h2><div id="woche"><span class="muted">Lade …</span></div></section>
   <section class="tile" id="t-todos"><h2>To-dos</h2><div id="todos"></div>
     <form class="add" id="todoForm"><input id="todoIn" placeholder="Neues To-do …" autocomplete="off"><select id="todoPrio"><option value="hoch">vorrangig</option><option value="niedrig">nachrangig</option></select><button class="btn">+</button></form>
   </section>
@@ -211,19 +217,23 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
   <section class="tile" id="t-musik"><h2>Musik</h2>
     <div class="music">
       <div class="mhalf"><div class="head">🟢 Spotify</div>
-        <div class="radio-row"><button class="play" id="spotBtn" title="Spotify öffnen">▶</button><div class="nm"><b>Spotify öffnen</b><span class="small muted" id="spotHint">Weiterhören, wo du aufgehört hast</span></div></div>
+        <div class="radio-row"><img id="spotCover" alt="" style="width:46px;height:46px;border-radius:8px;object-fit:cover;display:none"><div class="nm"><b id="spotTitle">Spotify</b><span class="small muted" id="spotHint">Weiterhören, wo du aufgehört hast</span></div>
+          <button class="ibtn" id="spotPrev" title="Zurück" hidden style="font-size:1.3em">⏮</button><button class="play" id="spotBtn" title="Abspielen">▶</button><button class="ibtn" id="spotNext" title="Weiter" hidden style="font-size:1.3em">⏭</button></div>
+        <div class="small" style="margin-top:6px"><button class="link small" id="spotLogin" hidden>Mit Spotify verbinden</button><button class="link small" id="spotLogout" hidden>Spotify trennen</button></div>
       </div>
       <div class="mhalf"><div class="head">📻 Radio <span class="r" style="margin-left:auto"><button class="link small" id="radioChange">Sender ändern</button></span></div>
         <div class="radio-row"><button class="play" id="radioBtn">▶</button><div class="nm"><b id="radioName">Kein Sender gewählt</b><span class="small muted" id="radioInfo"></span></div></div>
         <input type="range" id="radioVol" min="0" max="1" step="0.05" value="0.8" title="Lautstärke">
-        <div id="radioSearch" hidden><form class="add" id="radioForm"><input id="radioQ" placeholder="Sender suchen, z. B. ffn" autocomplete="off"><button class="btn">Suchen</button></form><div class="results" id="radioRes"></div></div>
+        <div id="radioSearch" hidden><form class="add" id="radioForm"><input id="radioQ" placeholder="Sender suchen, z. B. ffn" autocomplete="off"><button class="btn">Suchen</button></form><div class="results" id="radioRes"></div><div class="small muted" style="margin-top:8px">Oder Stream-Link direkt eintragen:</div><form class="add" id="radioLinkForm"><input id="radioLinkName" placeholder="Name" autocomplete="off" style="flex:0 0 32%"><input id="radioLink" placeholder="https://… (Audio-Link)" autocomplete="off" inputmode="url"><button class="btn">OK</button></form></div>
         <audio id="audio" preload="none"></audio>
       </div>
     </div>
   </section>
   <section class="tile" id="t-apps"><h2>Apps</h2><div class="apps" id="apps"></div></section>
   <section class="tile" id="t-sprit"><h2>⛽ Spritpreise <span class="r small" id="spritSorte"></span></h2><div id="sprit"><span class="muted">Lade …</span></div></section>
-  <section class="tile" id="t-aktien"><h2>📈 Aktien</h2><div id="aktien"><span class="muted">Lade …</span></div></section>
+  <section class="tile pc-only" id="t-vorrat"><h2>🥫 Vorrat <span class="r"><a class="small" id="vorratLink" href="#" target="vorrat" rel="noopener">App öffnen</a></span></h2><div id="vorrat"><span class="muted">Lade …</span></div></section>
+  <section class="tile pc-only" id="t-blutdruck"><h2>❤️ Blutdruck <span class="r"><a class="small" id="bdLink" href="#" target="blutdruck" rel="noopener">App öffnen</a></span></h2><div id="blutdruck"><span class="muted">Lade …</span></div></section>
+  <section class="tile" id="t-aktien"><h2>📈 Aktien <span class="r"><a class="small" id="finanzLink" href="#" rel="noopener">🔒 Finanzdashboard</a></span></h2><div id="aktien"><span class="muted">Lade …</span></div></section>
 </div>
 
 <dialog id="cfgDlg"><form method="dialog" id="cfgForm">
@@ -238,6 +248,14 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
       <div class="hint">Erstellen unter account.apple.com → Anmeldung und Sicherheit → App-spezifische Passwörter. Wird nur auf dem Pi gespeichert und nie wieder angezeigt.</div>
       <div id="kalListe"></div>
     </fieldset>
+    <fieldset><legend>Feuerwehr-Kalender (Alamos)</legend>
+      <label>iCal-Links – einer pro Zeile</label><textarea name="ics_links" rows="3" id="icsLinks" autocomplete="off"></textarea>
+      <div class="hint">Die Links sind privat: Sie werden nur auf dem Pi gespeichert und nie wieder angezeigt. Leer lassen = gespeicherte Links behalten.</div>
+      <div class="two"><div><label>Eintragen in Kalender</label><select name="ics_ziel" id="icsZiel"></select></div><div><label>Abgleich</label><select name="ics_intervall_tage"><option value="1">täglich</option><option value="7">wöchentlich</option></select></div></div>
+      <div class="hint" id="icsStatus"></div>
+      <button type="button" class="btn sec2" id="icsJetzt" style="margin-top:6px">Jetzt abgleichen</button>
+      <label style="margin-top:10px">Neue Termine aus dem Dashboard in</label><select name="termin_kalender" id="terminKalStd"></select>
+    </fieldset>
     <fieldset><legend>Motorrad-Check</legend>
       <label>Motorräder – eins pro Zeile: Name und TÜV (Monat/Jahr)</label><textarea name="motorraeder" rows="2" placeholder="CF Moto 05/2027"></textarea>
       <div class="hint">Zum Beispiel „CF Moto 05/2027“. Termine im Kalender mit dem Namen im Titel erscheinen automatisch beim Motorrad.</div>
@@ -249,11 +267,23 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
       <div class="two"><div><label>Sorte</label><select name="sprit_sorte"><option value="e5">Super E5</option><option value="e10">Super E10</option><option value="diesel">Diesel</option></select></div><div><label>Umkreis km</label><input name="sprit_radius" type="number"></div></div>
     </fieldset>
     <fieldset><legend>Aktien</legend>
+      <label>Adresse vom Finanzdashboard (für den Link in der Aktien-Kachel)</label><input name="finanz_url" inputmode="url" autocomplete="off" placeholder="https://homeserver….ts.net:…">
       <label>Eine pro Zeile: Kürzel Name</label><textarea name="aktien" rows="3"></textarea>
       <div class="hint">Kürzel wie bei Yahoo Finance, z. B. „BEI.DE Beiersdorf“.</div>
     </fieldset>
   </div>
   <div class="foot"><button class="btn sec2" value="cancel" formnovalidate>Abbrechen</button><button class="btn" id="cfgSave" value="save">Speichern</button></div>
+</form></dialog>
+<dialog id="terminDlg"><form method="dialog" id="terminForm">
+  <div class="dlg"><h3>Neuer Termin</h3>
+    <label>Titel</label><input name="titel" required autocomplete="off" placeholder="z. B. Z650 Inspektion">
+    <div class="two"><div><label>Datum</label><input name="datum" type="date" required></div><div><label>Kalender</label><select name="kalender" id="terminKal"></select></div></div>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--ink);margin-top:10px"><input type="checkbox" name="ganztags" style="width:18px"> ganztägig</label>
+    <div class="two" id="terminZeit"><div><label>von</label><input name="von" type="time" value="09:00"></div><div><label>bis</label><input name="bis" type="time" value="10:00"></div></div>
+    <label>Ort (optional)</label><input name="ort" autocomplete="off">
+    <div class="hint">Der Termin landet direkt in deinem iPhone-Kalender.</div>
+  </div>
+  <div class="foot"><button class="btn sec2" value="cancel" formnovalidate>Abbrechen</button><button class="btn" value="save">Eintragen</button></div>
 </form></dialog>
 <div class="toast" id="toast"></div>
 
@@ -287,10 +317,10 @@ async function api(path, opts){
 
 /* ---------------- Layout ---------------- */
 const LAYOUTS = [
-  {min:2200, cols:[["t-wetter","t-moto"],["t-woche"],["t-todos","t-einkauf"],["t-musik","t-apps"],["t-sprit","t-aktien"]]},
-  {min:1400, cols:[["t-wetter","t-moto"],["t-woche","t-sprit"],["t-todos","t-einkauf"],["t-musik","t-apps","t-aktien"]]},
-  {min:900,  cols:[["t-wetter","t-moto","t-sprit","t-aktien"],["t-woche","t-musik"],["t-todos","t-einkauf","t-apps"]]},
-  {min:0,    cols:[["t-wetter","t-moto","t-woche","t-todos","t-einkauf","t-musik","t-apps","t-sprit","t-aktien"]]},
+  {min:2200, cols:[["t-wetter","t-moto"],["t-woche"],["t-todos","t-einkauf"],["t-musik","t-apps","t-blutdruck"],["t-sprit","t-vorrat","t-aktien"]]},
+  {min:1400, cols:[["t-wetter","t-moto"],["t-woche","t-sprit"],["t-todos","t-einkauf","t-vorrat"],["t-musik","t-apps","t-blutdruck","t-aktien"]]},
+  {min:900,  cols:[["t-wetter","t-moto","t-sprit","t-aktien"],["t-woche","t-musik","t-blutdruck"],["t-todos","t-einkauf","t-vorrat","t-apps"]]},
+  {min:0,    cols:[["t-wetter","t-moto","t-woche","t-todos","t-einkauf","t-musik","t-apps","t-sprit","t-aktien","t-vorrat","t-blutdruck"]]},
 ];
 let curLayout = -1;
 function layout(){
@@ -465,8 +495,18 @@ async function loadWarnings(force){
 }
 
 /* ---------------- Kalender ---------------- */
+function ostern(y){ const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),hh=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-hh-k)%7,m=Math.floor((a+11*hh+22*l)/451),mo=Math.floor((hh+l-7*m+114)/31),da=((hh+l-7*m+114)%31)+1; return new Date(y,mo-1,da); }
+function feiertage(y){ // Niedersachsen
+  const o = ostern(y), plus = n => { const d = new Date(o); d.setDate(d.getDate()+n); return dkey(d); };
+  return {[`${y}-01-01`]:"Neujahr", [plus(-2)]:"Karfreitag", [plus(0)]:"Ostersonntag", [plus(1)]:"Ostermontag", [`${y}-05-01`]:"Tag der Arbeit",
+    [plus(39)]:"Christi Himmelfahrt", [plus(49)]:"Pfingstsonntag", [plus(50)]:"Pfingstmontag", [`${y}-10-03`]:"Tag der Deutschen Einheit",
+    [`${y}-10-31`]:"Reformationstag", [`${y}-12-24`]:"Heiligabend", [`${y}-12-25`]:"1. Weihnachtstag", [`${y}-12-26`]:"2. Weihnachtstag", [`${y}-12-31`]:"Silvester"};
+}
+let GEB = [];
+async function loadBirthdays(force){ try { const j = await api("/api/geburtstage"+(force?"?neu":"")); GEB = j.geburtstage || []; } catch(e){ GEB = []; } }
 async function loadCalendar(force){
   try {
+    if (force || !GEB.length) await loadBirthdays(force);
     const j = await api("/api/kalender"+(force?"?neu":""));
     if (!j.eingerichtet){ $("#woche").innerHTML = `<div class="muted">Noch nicht verbunden. Trag in den <button class="link" onclick="openCfg()">Einstellungen</button> deine Apple-ID und das app-spezifische Passwort ein.</div>`; return; }
     window.KAL = j.kalender || []; window.TERMINE = j.termine || []; renderMoto();
@@ -476,7 +516,11 @@ async function loadCalendar(force){
     const now = new Date(); let html = "";
     for (let k = 0; k < 7; k++){
       const d = new Date(now.getFullYear(), now.getMonth(), now.getDate()+k), key = dkey(d);
-      const list = (byDay[key]||[]).sort((a,b)=> (b.ganztags-a.ganztags) || a.start.localeCompare(b.start));
+      const ft = {...feiertage(d.getFullYear())}[key];
+      const extra = [];
+      if (ft) extra.push({titel: (["Heiligabend","Silvester"].includes(ft) ? "🎄 " : "🎉 ") + ft, start:key+"T00:00", ende:key+"T23:59", ganztags:true, farbe:"#dc2626"});
+      GEB.filter(g => g.monat === d.getMonth()+1 && g.tag === d.getDate()).forEach(g => extra.push({titel:`🎂 ${g.name}` + (g.jahr ? ` (${d.getFullYear()-g.jahr})` : ""), start:key+"T00:00", ende:key+"T23:59", ganztags:true, farbe:"#db2777"}));
+      const list = [...extra, ...(byDay[key]||[]).sort((a,b)=> (b.ganztags-a.ganztags) || a.start.localeCompare(b.start))];
       const label = k===0?"Heute":k===1?"Morgen":TAGE_LANG[d.getDay()];
       html += `<div class="wday ${k===0?"today":""}"><h3>${label} <span class="muted small">${d.getDate()}. ${MON[d.getMonth()].slice(0,3)}.</span></h3>`;
       if (!list.length) html += `<div class="empty">–</div>`;
@@ -561,7 +605,7 @@ function renderRadio(){
 }
 $("#radioBtn").addEventListener("click", async () => {
   const r = CFG?.radio; if (!r?.url){ showRadioSearch(); return; }
-  if (audio.paused){ if (audio.src !== r.url) audio.src = r.url; try { await audio.play(); } catch(e){ toast("Radio startet nicht: "+e.message); } }
+  if (audio.paused){ if (SP.player && !SP.paused) SP.player.pause(); if (audio.src !== r.url) audio.src = r.url; try { await audio.play(); } catch(e){ toast("Radio startet nicht: "+e.message); } }
   else { audio.pause(); audio.removeAttribute("src"); audio.load(); }
   renderRadio();
 });
@@ -580,16 +624,106 @@ async function doRadioSearch(q){
     $("#radioRes").innerHTML = j.sender.length ? j.sender.map((s,i)=>`<button onclick="pickRadio(${i})"><b>${esc(s.name)}</b> <span class="small muted">${esc(s.info)}</span></button>`).join("") : `<span class="muted small">Nichts gefunden. Versuch's mit „ffn“.</span>`;
   } catch(e){ $("#radioRes").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 }
+$("#radioLinkForm").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const url = $("#radioLink").value.trim(), name = $("#radioLinkName").value.trim() || "Eigener Sender";
+  if (!/^https?:\/\//i.test(url)){ toast("Bitte einen Link mit https:// eintragen"); return; }
+  try { CFG = await api("/api/config", {radio:{name, url}}); } catch(e){ toast("Nicht gespeichert: "+e.message); return; }
+  $("#radioLink").value = ""; $("#radioLinkName").value = ""; $("#radioSearch").hidden = true;
+  audio.pause(); audio.removeAttribute("src"); renderRadio(); $("#radioBtn").click();
+});
 window.pickRadio = async i => {
   const s = window._res[i]; CFG = await api("/api/config", {radio:{name:s.name, url:s.url}});
   $("#radioSearch").hidden = true; audio.pause(); audio.removeAttribute("src"); renderRadio(); $("#radioBtn").click();
 };
-$("#spotBtn").addEventListener("click", () => {
-  if (!audio.paused){ audio.pause(); audio.removeAttribute("src"); audio.load(); renderRadio(); }
-  window.open(MOBILE ? "spotify:" : "https://open.spotify.com", MOBILE ? "_self" : "spotify");
+/* ---------------- Spotify (Web Playback SDK, Anmeldung ohne Geheimnis per PKCE) ---------------- */
+const SP = {player:null, device:null, paused:true, ready:false};
+const spRedirect = () => location.origin + "/callback";
+const spLS = { get(){ try { return JSON.parse(localStorage.getItem("spotify")||"null"); } catch(_){ return null; } },
+               set(v){ try { v ? localStorage.setItem("spotify", JSON.stringify(v)) : localStorage.removeItem("spotify"); } catch(_){} } };
+function stopRadio(){ if (!audio.paused){ audio.pause(); audio.removeAttribute("src"); audio.load(); renderRadio(); } }
+async function spLogin(){
+  const rnd = crypto.getRandomValues(new Uint8Array(48)), verifier = btoa(String.fromCharCode(...rnd)).replace(/[^a-zA-Z0-9]/g,"").slice(0,64);
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  const challenge = btoa(String.fromCharCode(...new Uint8Array(hash))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+  try { sessionStorage.setItem("sp_verifier", verifier); } catch(_){}
+  const q = new URLSearchParams({client_id: CFG.spotify_client_id, response_type:"code", redirect_uri: spRedirect(), code_challenge_method:"S256", code_challenge: challenge,
+    scope:"streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state"});
+  location.href = "https://accounts.spotify.com/authorize?" + q;
+}
+async function spToken(params){
+  const r = await fetch("https://accounts.spotify.com/api/token", {method:"POST", headers:{"Content-Type":"application/x-www-form-urlencoded"}, body:new URLSearchParams({client_id: CFG.spotify_client_id, ...params})});
+  const j = await r.json(); if (!r.ok) throw new Error(j.error_description || j.error || "Anmeldung fehlgeschlagen");
+  const old = spLS.get() || {};
+  const t = {access: j.access_token, refresh: j.refresh_token || old.refresh, exp: Date.now() + (j.expires_in - 60) * 1000};
+  spLS.set(t); return t;
+}
+async function spAccess(){
+  let t = spLS.get(); if (!t) return null;
+  if (Date.now() > t.exp){ try { t = await spToken({grant_type:"refresh_token", refresh_token: t.refresh}); } catch(e){ spLS.set(null); spUI(); return null; } }
+  return t.access;
+}
+async function spCallback(){
+  const q = new URLSearchParams(location.search); history.replaceState(null, "", "/");
+  if (q.get("error")){ toast("Spotify: " + q.get("error")); return; }
+  let v = null; try { v = sessionStorage.getItem("sp_verifier"); } catch(_){}
+  if (!q.get("code") || !v) return;
+  try { await spToken({grant_type:"authorization_code", code:q.get("code"), redirect_uri: spRedirect(), code_verifier: v}); toast("Spotify verbunden"); }
+  catch(e){ toast("Spotify: " + e.message); }
+}
+function spUI(st){
+  const connected = !!spLS.get();
+  $("#spotLogin").hidden = MOBILE || connected || !CFG?.spotify_client_id; $("#spotLogout").hidden = MOBILE || !connected;
+  $("#spotPrev").hidden = $("#spotNext").hidden = MOBILE || !connected;
+  if (st && st.track_window?.current_track){
+    const tr = st.track_window.current_track;
+    $("#spotTitle").textContent = tr.name; $("#spotHint").textContent = tr.artists.map(a=>a.name).join(", ");
+    const img = tr.album?.images?.[0]?.url; if (img){ $("#spotCover").src = img; $("#spotCover").style.display = "block"; }
+  } else if (!connected){
+    $("#spotTitle").textContent = "Spotify"; $("#spotCover").style.display = "none";
+    $("#spotHint").textContent = MOBILE ? "Öffnet die Spotify-App" : "Einmal verbinden, dann hier steuern";
+  }
+  $("#spotBtn").textContent = SP.paused ? "▶" : "❚❚";
+}
+function spInit(){
+  if (MOBILE || DEMO || !spLS.get()) { spUI(); return; }
+  window.onSpotifyWebPlaybackSDKReady = () => {
+    SP.player = new Spotify.Player({ name: "Dashboard", volume: 0.8, getOAuthToken: async cb => cb(await spAccess()) });
+    SP.player.addListener("ready", ({device_id}) => { SP.device = device_id; SP.ready = true; spUI(); });
+    SP.player.addListener("not_ready", () => { SP.ready = false; });
+    SP.player.addListener("player_state_changed", st => { if (!st) return; SP.paused = st.paused; if (!st.paused) stopRadio(); spUI(st); });
+    ["initialization_error","authentication_error","account_error"].forEach(ev => SP.player.addListener(ev, ({message}) => toast("Spotify: " + message)));
+    SP.player.connect();
+  };
+  const s = document.createElement("script"); s.src = "https://sdk.scdn.co/spotify-player.js"; document.head.appendChild(s);
+  spUI();
+}
+$("#spotLogin").addEventListener("click", spLogin);
+$("#spotLogout").addEventListener("click", () => { spLS.set(null); SP.player?.disconnect(); SP.player = null; SP.paused = true; spUI(); });
+$("#spotPrev").addEventListener("click", () => SP.player?.previousTrack());
+$("#spotNext").addEventListener("click", () => SP.player?.nextTrack());
+$("#spotBtn").addEventListener("click", async () => {
+  if (MOBILE || DEMO || !spLS.get()){
+    if (!MOBILE && !DEMO && CFG?.spotify_client_id) return spLogin();
+    stopRadio(); window.open(MOBILE ? "spotify:" : "https://open.spotify.com", MOBILE ? "_self" : "spotify"); return;
+  }
+  if (!SP.ready){ toast("Spotify startet noch …"); return; }
+  if (!SP.paused){ SP.player.pause(); return; }
+  stopRadio();
+  const st = await SP.player.getCurrentState();
+  if (st){ SP.player.resume(); return; }
+  // Wiedergabe auf dieses Gerät holen: setzt fort, was zuletzt lief
+  const tok = await spAccess();
+  const r = await fetch("https://api.spotify.com/v1/me/player", {method:"PUT", headers:{Authorization:"Bearer "+tok, "Content-Type":"application/json"}, body: JSON.stringify({device_ids:[SP.device], play:true})});
+  if (!r.ok && r.status !== 204) toast("Spotify: Wiedergabe ließ sich nicht starten (" + r.status + ")");
 });
 
 /* ---------------- Apps ---------------- */
+function renderFinanzLink(){
+  const a = $("#finanzLink"), u = CFG?.finanz_url;
+  a.href = u || "#"; a.target = u ? (MOBILE ? "_self" : "finanzen") : "";
+  a.onclick = u ? null : (e => { e.preventDefault(); openCfg(); toast("Trag unten bei „Aktien“ die Adresse vom Finanzdashboard ein"); });
+}
 function renderApps(){
   const host = location.hostname;
   const apps = [
@@ -624,12 +758,45 @@ async function loadStocks(force){
   } catch(e){ $("#aktien").innerHTML = `<div class="err">Aktien: ${esc(e.message)}</div>`; }
 }
 
+/* ---------------- Vorrat & Blutdruck ---------------- */
+const BD_CAT = {normal:["#2E7D32","normal"], erhoeht:["#F9A825","erhöht"], hoch:["#C62828","hoch"], niedrig:["#1565C0","niedrig"]};
+const zahl = n => Number.isInteger(+n) ? String(+n) : String(+n).replace(".", ",");
+async function loadVorrat(force){
+  if (window.innerWidth < 900) return;
+  try {
+    const j = await api("/api/vorrat"+(force?"?neu":""));
+    const mhdTxt = t => t < 0 ? `<span class="down">abgelaufen</span>` : t === 0 ? `<span class="down">heute</span>` : t === 1 ? "morgen" : `noch ${t} Tage`;
+    $("#vorrat").innerHTML = `<div class="sec" style="margin-top:0">⏳ Läuft bald ab <span class="muted small">${j.mhd.length}</span></div>`
+      + (j.mhd.length ? `<div class="lst">${j.mhd.slice(0,6).map(m => `<div class="it"><div class="n">${esc(m.name)}</div><span class="small">${mhdTxt(m.tage)}</span></div>`).join("")}</div>` : `<div class="empty">Nichts.</div>`)
+      + `<div class="sec">📉 Unter Mindestbestand <span class="muted small">${j.knapp.length}</span></div>`
+      + (j.knapp.length ? `<div class="lst">${j.knapp.slice(0,8).map(k => `<div class="it"><div class="n">${esc(k.name)}</div><span class="badge open">${zahl(k.fehlt)}× kaufen</span></div>`).join("")}</div>` : `<div class="empty">Alles da.</div>`);
+  } catch(e){ $("#vorrat").innerHTML = `<div class="err">Vorrats-App nicht erreichbar: ${esc(e.message)}</div>`; }
+}
+async function loadBlutdruck(force){
+  if (window.innerWidth < 900) return;
+  try {
+    const j = await api("/api/blutdruck"+(force?"?neu":""));
+    let next = "";
+    if (j.naechste){ const d = parseLocal(j.naechste), heute = dkey(new Date()) === dkey(d); const morgen = dkey(new Date(Date.now()+864e5)) === dkey(d);
+      next = `<div class="next">⏰ Nächste Messung: ${heute ? "heute" : morgen ? "morgen" : TAGE_LANG[d.getDay()]} ${hm(d)} Uhr</div>`; }
+    $("#blutdruck").innerHTML = next + (j.letzte.length ? j.letzte.map(m => { const d = parseLocal(m.ts), c = BD_CAT[m.cat] || ["#94a3b8",""];
+      return `<div class="bd"><span class="dot" style="background:${c[0]}" title="${c[1]}"></span><span class="val">${m.sys}/${m.dia}</span><span class="small muted">${m.puls?"Puls "+m.puls:""}</span><span class="small muted" style="margin-left:auto">${TAGE[d.getDay()]} ${d.getDate()}. ${hm(d)}</span></div>`; }).join("") : `<div class="empty">Noch keine Messungen.</div>`);
+  } catch(e){ $("#blutdruck").innerHTML = `<div class="err">Blutdruck-App nicht erreichbar: ${esc(e.message)}</div>`; }
+}
+
 /* ---------------- Einstellungen ---------------- */
 window.openCfg = () => {
   const f = $("#cfgForm");
   ["ort","lat","lon","apple_id","moto_min_temp","moto_max_boe","moto_max_regen_prob","sprit_sorte","sprit_radius"].forEach(k => f.elements[k].value = CFG[k] ?? "");
   f.elements.apple_pw.value = ""; f.elements.apple_pw.placeholder = CFG.hat_apple_pw ? "•••••• gespeichert (leer lassen = behalten)" : "xxxx-xxxx-xxxx-xxxx";
   f.elements.tankerkoenig_key.value = ""; f.elements.tankerkoenig_key.placeholder = CFG.hat_tankerkoenig_key ? "•••••• gespeichert" : "";
+  const kalOpts = (sel, val, leer) => (leer ? `<option value="">${leer}</option>` : "") + (window.KAL||[]).map(k => `<option ${k.name===val?"selected":""}>${esc(k.name)}</option>`).join("");
+  $("#icsZiel").innerHTML = kalOpts(null, CFG.ics_ziel, "automatisch (Feuerwehr)");
+  $("#terminKalStd").innerHTML = kalOpts(null, CFG.termin_kalender, "erster Kalender");
+  f.elements.ics_intervall_tage.value = String(CFG.ics_intervall_tage || 7);
+  f.elements.ics_links.value = ""; f.elements.ics_links.placeholder = CFG.ics_anzahl ? `${CFG.ics_anzahl} Link(s) gespeichert` : "https://calsync.alamos-gmbh.com/…/cal.ics";
+  icsStatusText();
+  f.elements.finanz_url.value = CFG.finanz_url || "";
   f.elements.motorraeder.value = (CFG.motorraeder||[]).map(b => b.name + (b.tuev ? " " + b.tuev.slice(5)+"/"+b.tuev.slice(0,4) : "")).join("\n");
   f.elements.aktien.value = (CFG.aktien||[]).map(a => a.symbol+" "+(a.name||"")).join("\n");
   $("#cfgVer").textContent = CFG.version || "";
@@ -645,14 +812,42 @@ $("#cfgDlg").addEventListener("close", async () => {
     apple_pw: f.elements.apple_pw.value.replace(/\s/g,""), tankerkoenig_key: f.elements.tankerkoenig_key.value.trim(),
     sprit_sorte: f.elements.sprit_sorte.value, sprit_radius: num("sprit_radius"),
     moto_min_temp: num("moto_min_temp"), moto_max_boe: num("moto_max_boe"), moto_max_regen_prob: num("moto_max_regen_prob"),
+    ics_links: f.elements.ics_links.value.trim(), ics_ziel: f.elements.ics_ziel.value, ics_intervall_tage: Number(f.elements.ics_intervall_tage.value),
+    termin_kalender: f.elements.termin_kalender.value, finanz_url: f.elements.finanz_url.value.trim(),
     motorraeder: f.elements.motorraeder.value.split("\n").map(l=>l.trim()).filter(Boolean).map(l => { const m = /^(.*?)\s+(\d{1,2})[\/.](\d{2,4})$/.exec(l); if (!m) return {name:l, tuev:""}; const y = m[3].length===2 ? "20"+m[3] : m[3]; return {name:m[1].trim(), tuev:`${y}-${m[2].padStart(2,"0")}`}; }),
     aktien: f.elements.aktien.value.split("\n").map(l => l.trim()).filter(Boolean).map(l => { const [symbol, ...n] = l.split(/\s+/); return {symbol: symbol.toUpperCase(), name: n.join(" ")}; }) };
   if (window.KAL?.length) data.kalender_aus = window.KAL.map(k=>k.name).filter(n => ![...f.querySelectorAll("input[name=kal]:checked")].some(c=>c.value===n));
-  try { CFG = await api("/api/config", data); toast("Gespeichert"); clock(); refreshAll(true); } catch(e){ toast("Nicht gespeichert: "+e.message); }
+  try { CFG = await api("/api/config", data); renderFinanzLink(); toast("Gespeichert"); clock(); refreshAll(true); } catch(e){ toast("Nicht gespeichert: "+e.message); }
+});
+
+function icsStatusText(){
+  const s = CFG.ics_status || {};
+  $("#icsStatus").textContent = !CFG.ics_anzahl ? "Noch keine Links eingetragen." :
+    s.fehler ? "⚠ Letzter Abgleich fehlgeschlagen: " + s.fehler :
+    s.letzter ? `Letzter Abgleich: ${parseLocal(s.letzter).toLocaleString("de-DE",{dateStyle:"short",timeStyle:"short"})} · ${s.gesamt} Termine, ${s.neu} neu, ${s.geaendert} geändert, ${s.geloescht} gelöscht` : "Noch nicht abgeglichen.";
+}
+$("#icsJetzt").addEventListener("click", async () => {
+  $("#icsStatus").textContent = "Gleiche ab …";
+  try { const st = await api("/api/alamos/abgleich", {}); CFG.ics_status = st; icsStatusText(); loadCalendar(true); }
+  catch(e){ $("#icsStatus").textContent = "⚠ " + e.message; }
+});
+$("#terminNeu").addEventListener("click", () => {
+  const f = $("#terminForm"); f.reset();
+  f.elements.datum.value = dkey(new Date());
+  $("#terminKal").innerHTML = (window.KAL||[]).filter(k=>!k.aus).map(k => `<option ${k.name===CFG.termin_kalender?"selected":""}>${esc(k.name)}</option>`).join("") || "<option>Kalender</option>";
+  $("#terminZeit").hidden = false; $("#terminDlg").showModal(); f.elements.titel.focus();
+});
+$("#terminForm").elements.ganztags.addEventListener("change", e => { $("#terminZeit").hidden = e.target.checked; });
+$("#terminDlg").addEventListener("close", async () => {
+  if ($("#terminDlg").returnValue !== "save") return;
+  const f = $("#terminForm"), d = {titel:f.elements.titel.value, datum:f.elements.datum.value, ganztags:f.elements.ganztags.checked,
+    von:f.elements.von.value, bis:f.elements.bis.value, ort:f.elements.ort.value, kalender:f.elements.kalender.value};
+  try { const r = await api("/api/termin", d); toast("Termin eingetragen in „" + r.kalender + "“"); loadCalendar(true); }
+  catch(e){ toast("Nicht eingetragen: " + e.message); }
 });
 
 /* ---------------- Start ---------------- */
-function refreshAll(force){ loadWeather(force); loadWarnings(force); loadCalendar(force); loadFuel(force); loadStocks(force); loadState(); }
+function refreshAll(force){ loadWeather(force); loadWarnings(force); loadCalendar(force); loadFuel(force); loadStocks(force); loadState(); loadVorrat(force); loadBlutdruck(force); }
 $("#btnNeu").addEventListener("click", () => { refreshAll(true); toast("Wird neu geladen …"); });
 $("#kalNeu").addEventListener("click", () => { $("#woche").innerHTML = `<span class="muted">Gleiche ab …</span>`; loadCalendar(true); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshAll(false); });
@@ -663,13 +858,16 @@ async function start(){
   catch(_){ DEMO = true; $("#demo").hidden = false; }
   CFG = await api("/api/config");
   clock(); setInterval(clock, 15000);
-  renderApps(); renderRadio();
+  if (location.pathname === "/callback") await spCallback();
+  renderApps(); renderRadio(); renderFinanzLink(); spInit();
   refreshAll(false);
   setInterval(() => loadWeather(false), 15*60e3);
   setInterval(() => loadWarnings(false), 10*60e3);
   setInterval(() => loadCalendar(false), 5*60e3);
   setInterval(() => { loadFuel(false); loadStocks(false); }, 10*60e3);
   setInterval(loadState, 30e3);
+  setInterval(() => { loadVorrat(false); loadBlutdruck(false); }, 5*60e3);
+  if (!DEMO){ $("#vorratLink").href = `https://${location.hostname}/`; $("#bdLink").href = `https://${location.hostname}:8443/`; }
   setInterval(() => { if (WX) { renderWeather(); renderMoto(); } }, 10*60e3);
 }
 
@@ -685,11 +883,18 @@ function demoApi(path, body){
   if (p === "/api/sprit"){ const favs = DEMO_CFG.sprit_favoriten||[]; const all = [{id:"s1",name:"Hoyer",ort:"Luhdorfer Str. 2, Winsen",preis:1.689,km:4.1,lat:53.36,lng:10.2},{id:"s2",name:"Aral",ort:"Lüneburger Str. 44, Winsen",preis:1.719,km:5.3,lat:53.35,lng:10.21},{id:"s3",name:"Shell",ort:"Hamburger Str. 1, Winsen",preis:1.749,km:5.0,lat:53.36,lng:10.22},{id:"s4",name:"Star",ort:"Bahnhofstr. 10, Winsen",preis:1.759,km:5.6,lat:53.35,lng:10.22},{id:"s5",name:"Esso",ort:"Elbuferstr. 3, Drennhausen",preis:1.779,km:3.2,lat:53.40,lng:10.18}];
     return ok({eingerichtet:true, sorte:"e5", tankstellen:[...all.filter(s=>favs.includes(s.id)).map(s=>({...s,fav:true})), ...all.filter(s=>!favs.includes(s.id)).slice(0,4).map(s=>({...s,fav:false}))]}); }
   if (p === "/api/aktien") return ok({aktien:[{name:"Beiersdorf",symbol:"BEI.DE",kurs:118.45,waehrung:"EUR",prozent:0.84},{name:"Hensoldt",symbol:"HAG.DE",kurs:71.2,waehrung:"EUR",prozent:-1.37}]});
+  if (p === "/api/geburtstage"){ const t = new Date(Date.now()+864e5); return ok({eingerichtet:true, geburtstage:[{name:"Max Mustermann", monat:t.getMonth()+1, tag:t.getDate(), jahr:1990}]}); }
+  if (p === "/api/termin") return ok({ok:true, kalender: body.kalender || "Privat"});
+  if (p === "/api/alamos/abgleich") return ok({letzter: dkey(new Date())+"T"+hm(new Date()), neu:4, geaendert:0, geloescht:0, gesamt:12, fehler:null});
+  if (p === "/api/vorrat") return ok({mhd:[{name:"Joghurt Natur",mhd:"",tage:-1},{name:"Milch 1,5 %",mhd:"",tage:1},{name:"Toastbrot",mhd:"",tage:3}], knapp:[{name:"Toilettenpapier",fehlt:2},{name:"Zahnpasta",fehlt:1},{name:"Kaffeekapseln",fehlt:3}]});
+  if (p === "/api/blutdruck"){ const n = new Date(), f = h => { const d = new Date(n - h*36e5); return dkey(d)+"T"+pad(d.getHours())+":"+pad(d.getMinutes()); };
+    const nx = new Date(n.getFullYear(), n.getMonth(), n.getDate() + (n.getHours() >= 22 ? 1 : 0), n.getHours() >= 22 ? 8 : 22, 45);
+    return ok({naechste: dkey(nx)+"T"+pad(nx.getHours())+":45", letzte:[{ts:f(1),sys:128,dia:82,puls:66,cat:"erhoeht"},{ts:f(13),sys:118,dia:76,puls:62,cat:"normal"},{ts:f(25),sys:122,dia:79,puls:64,cat:"erhoeht"}]}); }
   if (p === "/api/radio/suche") return ok({sender:[{name:"ffn 80902000",url:"",info:"MP3 192"},{name:"radio ffn",url:"",info:"AAC 128"},{name:"ffn 90er",url:"",info:"MP3 192"}]});
   return Promise.reject(new Error("unbekannt"));
 }
 const DEMO_CFG = {ort:"Laßrönne", lat:53.392, lon:10.158, moto_min_temp:10, moto_max_boe:50, moto_max_regen_prob:40, sprit_sorte:"e5", sprit_radius:10, sprit_favoriten:["s5"], motorraeder:[{name:"CF Moto",tuev:"2027-02"},{name:"Z650",tuev:"2027-06"}],
-  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:""}, radio_suche:"ffn 80902000", hat_apple_pw:true, apple_id:"beispiel@icloud.com", version:"V1.3"};
+  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", hat_apple_pw:true, ics_anzahl:5, ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V1.4"};
 let DEMO_STATE = {rev:1, todos:[
   {id:"a1", titel:"Klingel draußen reparieren", prio:"hoch", done:false},
   {id:"a2", titel:"Kameras im Außenbereich montieren", prio:"hoch", done:false},

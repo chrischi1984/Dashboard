@@ -7,6 +7,7 @@ in DATA_DIR/state.json, Einstellungen in DATA_DIR/config.json.
 Nur Python-Standardbibliothek.
 """
 import base64
+import hashlib
 import datetime as dt
 import json
 import os
@@ -29,7 +30,10 @@ except Exception:  # pragma: no cover
 APP_DIR = os.environ.get("APP_DIR", os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
 PORT = int(os.environ.get("PORT", "8090"))
-VERSION = "V1.3"
+HOST = os.environ.get("HOST", "0.0.0.0")
+VORRAT_URL = os.environ.get("VORRAT_URL", "http://127.0.0.1:8080")
+BLUTDRUCK_URL = os.environ.get("BLUTDRUCK_URL", "http://127.0.0.1:8000")
+VERSION = "V1.4"
 UA = "Dashboard-Homeserver/1.0 (privat)"
 
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
@@ -55,10 +59,17 @@ DEFAULT_CONFIG = {
     "moto_min_temp": 10,
     "moto_max_boe": 50,
     "moto_max_regen_prob": 40,
-    "radio": {"name": "", "url": ""},
+    "radio": {"name": "ffn 80902000", "url": "https://stream.ffn.de/ffn-80902000/mp3-192"},
     "radio_suche": "ffn 80902000",
+    "spotify_client_id": "473a5ad70bcf4de5a46f29aa39eab351",  # öffentliche App-ID (kein Geheimnis)
+    "finanz_url": "",           # Adresse des Finanzdashboards (Link in der Aktien-Kachel)
+    "termin_kalender": "",      # Kalender für neue Termine aus dem Dashboard
+    "ics_links": "",            # Alamos-/iCal-Links, einer pro Zeile (privat, wird nie ausgeliefert)
+    "ics_ziel": "",             # iCloud-Kalender, in den die Alamos-Termine kommen
+    "ics_intervall_tage": 7,
 }
-SECRET_KEYS = {"apple_pw", "tankerkoenig_key"}
+SECRET_KEYS = {"apple_pw", "tankerkoenig_key", "ics_links"}
+SYNC_FILE = os.path.join(DATA_DIR, "alamos-sync.json")
 
 lock = threading.Lock()
 cache = {}
@@ -93,6 +104,9 @@ def public_config(cfg):
     out = {k: v for k, v in cfg.items() if k not in SECRET_KEYS}
     out["hat_apple_pw"] = bool(cfg.get("apple_pw"))
     out["hat_tankerkoenig_key"] = bool(cfg.get("tankerkoenig_key"))
+    out["ics_anzahl"] = len([l for l in (cfg.get("ics_links") or "").splitlines() if l.strip()])
+    st = load_json(SYNC_FILE, {})
+    out["ics_status"] = {k: st.get(k) for k in ("letzter", "neu", "geaendert", "geloescht", "fehler", "gesamt")}
     out["version"] = VERSION
     return out
 
@@ -151,7 +165,7 @@ def fetch_warnings(cfg):
 
 
 # ---------------------------------------------------------------- Kalender (iCloud CalDAV)
-NS = {"d": "DAV:", "c": "urn:ietf:params:xml:ns:caldav", "a": "http://apple.com/ns/ical/"}
+NS = {"d": "DAV:", "c": "urn:ietf:params:xml:ns:caldav", "a": "http://apple.com/ns/ical/", "k": "urn:ietf:params:xml:ns:carddav"}
 
 
 def dav(method, url, auth, body, depth="0"):
@@ -224,10 +238,13 @@ def parse_events(ics, kalender, farbe):
     return out
 
 
-def fetch_calendar(cfg):
-    if not cfg.get("apple_id") or not cfg.get("apple_pw"):
-        return {"eingerichtet": False, "termine": []}
-    auth = "Basic " + base64.b64encode(f"{cfg['apple_id']}:{cfg['apple_pw']}".encode()).decode()
+def caldav_auth(cfg):
+    return "Basic " + base64.b64encode(f"{cfg['apple_id']}:{cfg['apple_pw']}".encode()).decode()
+
+
+def caldav_calendars(cfg):
+    """Liefert (auth, [(url, name, farbe), ...]) der iCloud-Kalender mit Terminen."""
+    auth = caldav_auth(cfg)
     base = "https://caldav.icloud.com/"
     x = dav("PROPFIND", base, auth,
             '<d:propfind xmlns:d="DAV:"><d:prop><d:current-user-principal/></d:prop></d:propfind>')
@@ -251,7 +268,13 @@ def fetch_calendar(cfg):
         name = (prop.findtext("d:displayname", "", NS) or "Kalender").strip()
         farbe = (prop.findtext("a:calendar-color", "", NS) or "#3b82f6")[:7]
         kalender.append((urllib.parse.urljoin(home, resp.findtext("d:href", "", NS)), name, farbe))
+    return auth, kalender
 
+
+def fetch_calendar(cfg):
+    if not cfg.get("apple_id") or not cfg.get("apple_pw"):
+        return {"eingerichtet": False, "termine": []}
+    auth, kalender = caldav_calendars(cfg)
     now = dt.datetime.now(dt.timezone.utc)
     start = (now - dt.timedelta(days=1)).strftime("%Y%m%dT000000Z")
     end = (now + dt.timedelta(days=400)).strftime("%Y%m%dT000000Z")  # gut ein Jahr voraus
@@ -282,6 +305,220 @@ def fetch_calendar(cfg):
             seen.add(k)
             uniq.append(t)
     return {"eingerichtet": True, "termine": uniq, "kalender": namen}
+
+
+def caldav_write(method, url, auth, body=None):
+    req = urllib.request.Request(url, data=body.encode("utf-8") if body is not None else None, method=method,
+                                 headers={"Authorization": auth, "User-Agent": UA,
+                                          "Content-Type": "text/calendar; charset=utf-8"})
+    with urllib.request.urlopen(req, timeout=25) as r:
+        return r.status
+
+
+def pick_calendar(kalender, wunsch, fallback_hint=""):
+    for url, name, _ in kalender:
+        if wunsch and name == wunsch:
+            return url, name
+    for url, name, _ in kalender:
+        if fallback_hint and fallback_hint.lower() in name.lower():
+            return url, name
+    if not kalender:
+        raise RuntimeError("Kein Kalender gefunden")
+    return kalender[0][0], kalender[0][1]
+
+
+def ical_escape(t):
+    return (t or "").replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+
+
+def create_event(cfg, d):
+    """Legt einen Termin im iCloud-Kalender an (d: titel, datum, von, bis, ganztags, ort, kalender)."""
+    if not cfg.get("apple_id") or not cfg.get("apple_pw"):
+        raise RuntimeError("Kalender ist noch nicht verbunden")
+    titel = (d.get("titel") or "").strip()
+    if not titel:
+        raise RuntimeError("Bitte einen Titel eingeben")
+    tag = dt.date.fromisoformat(d["datum"])
+    auth, kalender = caldav_calendars(cfg)
+    url, name = pick_calendar(kalender, d.get("kalender") or cfg.get("termin_kalender"))
+    uid = f"{int(time.time() * 1000)}-{os.urandom(4).hex()}@dashboard"
+    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    if d.get("ganztags"):
+        zeit = f"DTSTART;VALUE=DATE:{tag:%Y%m%d}\r\nDTEND;VALUE=DATE:{tag + dt.timedelta(days=1):%Y%m%d}"
+    else:
+        def utc(hhmm):
+            t = dt.datetime.combine(tag, dt.time(*map(int, hhmm.split(":"))))
+            t = t.replace(tzinfo=TZ) if TZ else t
+            return t.astimezone(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        von = d.get("von") or "09:00"
+        bis = d.get("bis") or (dt.datetime.strptime(von, "%H:%M") + dt.timedelta(hours=1)).strftime("%H:%M")
+        if bis <= von:
+            raise RuntimeError("Das Ende muss nach dem Beginn liegen")
+        zeit = f"DTSTART:{utc(von)}\r\nDTEND:{utc(bis)}"
+    ort = f"LOCATION:{ical_escape(d.get('ort'))}\r\n" if (d.get("ort") or "").strip() else ""
+    ics = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Dashboard//DE\r\nBEGIN:VEVENT\r\n"
+           f"UID:{uid}\r\nDTSTAMP:{stamp}\r\n{zeit}\r\nSUMMARY:{ical_escape(titel)}\r\n{ort}"
+           "END:VEVENT\r\nEND:VCALENDAR\r\n")
+    caldav_write("PUT", url.rstrip("/") + "/" + uid.replace("@", "-") + ".ics", auth, ics)
+    cache.pop("kal", None)
+    return {"ok": True, "kalender": name}
+
+
+# ---------------------------------------------------------------- Alamos-/iCal-Abgleich
+def split_ics(raw):
+    """Zerlegt eine iCal-Datei in VTIMEZONE-Blöcke und VEVENT-Blöcke je UID (Rohtext bleibt erhalten)."""
+    lines = raw.replace("\r\n", "\n").split("\n")
+    tz, events, cur, kind = [], {}, None, None
+    for ln in lines:
+        if ln.startswith("BEGIN:VTIMEZONE") and cur is None:
+            cur, kind = [ln], "tz"
+        elif ln.startswith("BEGIN:VEVENT") and cur is None:
+            cur, kind = [ln], "ev"
+        elif cur is not None:
+            cur.append(ln)
+            if (kind == "tz" and ln.startswith("END:VTIMEZONE")) or (kind == "ev" and ln.startswith("END:VEVENT")):
+                block = "\r\n".join(cur)
+                if kind == "tz":
+                    tz.append(block)
+                else:
+                    unfolded = re.sub(r"\r?\n[ \t]", "", block)
+                    m = re.search(r"^UID[^:]*:(.+)$", unfolded, re.M)
+                    uid = (m.group(1).strip() if m else None) or ("ohne-uid-" + hashlib.sha1(unfolded.encode()).hexdigest()[:16])
+                    events.setdefault(uid, []).append(block)
+                cur = None
+    return tz, events
+
+
+def sync_ics(cfg, force=False):
+    links = [l.strip() for l in (cfg.get("ics_links") or "").splitlines() if l.strip()]
+    st = load_json(SYNC_FILE, {"uids": {}})
+    if not links:
+        return st
+    if not force and st.get("letzter"):
+        alt = dt.datetime.fromisoformat(st["letzter"])
+        if dt.datetime.now() - alt < dt.timedelta(days=max(1, int(cfg.get("ics_intervall_tage") or 7))):
+            return st
+    if not cfg.get("apple_id") or not cfg.get("apple_pw"):
+        st["fehler"] = "Kalender ist noch nicht verbunden"
+        return st
+    try:
+        auth, kalender = caldav_calendars(cfg)
+        url, name = pick_calendar(kalender, cfg.get("ics_ziel"), "feuerwehr")
+        alle = {}
+        for link in links:
+            link = re.sub(r"^webcals?://", "https://", link)
+            req = urllib.request.Request(link, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                raw = r.read().decode("utf-8", "replace")
+            if "BEGIN:VCALENDAR" not in raw:
+                raise RuntimeError("Ein Link liefert keinen Kalender")
+            tz, events = split_ics(raw)
+            for uid, blocks in events.items():
+                alle[uid] = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Dashboard//Alamos-Abgleich//DE\r\n"
+                             + "".join(t + "\r\n" for t in tz) + "".join(b + "\r\n" for b in blocks)
+                             + "END:VCALENDAR\r\n")
+        uids = st.get("uids") or {}
+        neu = geaendert = geloescht = fehlgeschlagen = 0
+        heute = dt.date.today().strftime("%Y%m%d")
+        for uid, ics in alle.items():
+            h = hashlib.sha1(ics.encode()).hexdigest()
+            alt = uids.get(uid)
+            if alt and alt.get("hash") == h and alt.get("kalender") == url:
+                continue
+            href = url.rstrip("/") + "/alamos-" + re.sub(r"[^A-Za-z0-9_-]", "_", uid)[:120] + ".ics"
+            m = re.search(r"^DTSTART[^:]*:(\d{8})", re.sub(r"\r?\n[ \t]", "", ics), re.M)
+            try:
+                caldav_write("PUT", href, auth, ics)
+            except urllib.error.HTTPError as e:
+                if e.code == 401:
+                    raise
+                fehlgeschlagen += 1  # z. B. Termin gibt's schon (früher von Hand importiert)
+                continue
+            if alt and alt.get("href") and alt["href"] != href:
+                try:
+                    caldav_write("DELETE", alt["href"], auth)
+                except urllib.error.HTTPError:
+                    pass
+            uids[uid] = {"href": href, "hash": h, "kalender": url, "start": m.group(1) if m else ""}
+            neu += 0 if alt else 1
+            geaendert += 1 if alt else 0
+        # In Alamos gelöscht -> bei uns auch weg, aber nur künftige Termine (Vergangenes bleibt als Verlauf)
+        for uid in [u for u in uids if u not in alle and (uids[u].get("start") or "99999999") >= heute]:
+            try:
+                caldav_write("DELETE", uids[uid]["href"], auth)
+            except urllib.error.HTTPError as e:
+                if e.code != 404:
+                    continue
+            del uids[uid]
+            geloescht += 1
+        st = {"uids": uids, "letzter": dt.datetime.now().isoformat(timespec="minutes"), "kalender": name,
+              "neu": neu, "geaendert": geaendert, "geloescht": geloescht, "gesamt": len(uids),
+              "fehler": f"{fehlgeschlagen} Termin(e) konnten nicht eingetragen werden" if fehlgeschlagen else None}
+        cache.pop("kal", None)
+    except Exception as e:
+        st["fehler"] = ("Anmeldung bei Apple fehlgeschlagen" if isinstance(e, urllib.error.HTTPError) and e.code == 401
+                        else str(e))
+        st["fehler_zeit"] = dt.datetime.now().isoformat(timespec="minutes")
+    save_json(SYNC_FILE, st)
+    return st
+
+
+def sync_loop():
+    while True:
+        try:
+            sync_ics(get_config())
+        except Exception:
+            pass
+        time.sleep(3600)  # stündlich prüfen, ob der nächste Abgleich fällig ist
+
+
+# ---------------------------------------------------------------- Geburtstage aus den iCloud-Kontakten (CardDAV)
+def fetch_birthdays(cfg):
+    if not cfg.get("apple_id") or not cfg.get("apple_pw"):
+        return {"eingerichtet": False, "geburtstage": []}
+    auth = caldav_auth(cfg)
+    base = "https://contacts.icloud.com/"
+    x = dav("PROPFIND", base, auth,
+            '<d:propfind xmlns:d="DAV:"><d:prop><d:current-user-principal/></d:prop></d:propfind>')
+    principal = urllib.parse.urljoin(base, x.find(".//d:current-user-principal/d:href", NS).text)
+    x = dav("PROPFIND", principal, auth,
+            '<d:propfind xmlns:d="DAV:" xmlns:k="urn:ietf:params:xml:ns:carddav">'
+            '<d:prop><k:addressbook-home-set/></d:prop></d:propfind>')
+    home = urllib.parse.urljoin(principal, x.find(".//k:addressbook-home-set/d:href", NS).text)
+    x = dav("PROPFIND", home, auth, '<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>', "1")
+    books = [urllib.parse.urljoin(home, r.findtext("d:href", "", NS)) for r in x.findall("d:response", NS)
+             if r.find(".//d:resourcetype/k:addressbook", NS) is not None] or [home]
+    query = ('<k:addressbook-query xmlns:d="DAV:" xmlns:k="urn:ietf:params:xml:ns:carddav">'
+             '<d:prop><k:address-data><k:prop name="FN"/><k:prop name="BDAY"/></k:address-data></d:prop>'
+             '<k:filter><k:prop-filter name="BDAY"/></k:filter></k:addressbook-query>')
+    out = []
+    for book in books:
+        try:
+            x = dav("REPORT", book, auth, query, "1")
+        except urllib.error.HTTPError:
+            continue
+        for ad in x.iter("{urn:ietf:params:xml:ns:carddav}address-data"):
+            name, bday = None, None
+            for line in ical_unfold(ad.text or ""):
+                head, _, val = line.partition(":")
+                key = head.split(";")[0].upper()
+                if key.endswith("FN") and not name:
+                    name = ical_unescape(val).strip()
+                elif key.endswith("BDAY") and not bday:
+                    bday = (head, val.strip())
+            if not name or not bday:
+                continue
+            head, val = bday
+            v = val.replace("-", "")
+            m = re.match(r"^(\d{4})?(\d{2})(\d{2})", v.lstrip("-")) if not val.startswith("--") else re.match(r"^()(\d{2})(\d{2})", v)
+            if not m:
+                continue
+            jahr = int(m.group(1)) if m.group(1) else None
+            if jahr in (1604, 1900) and ("OMIT-YEAR" in head.upper() or jahr == 1604):
+                jahr = None
+            out.append({"name": name, "monat": int(m.group(2)), "tag": int(m.group(3)), "jahr": jahr})
+    out.sort(key=lambda b: (b["monat"], b["tag"], b["name"]))
+    return {"eingerichtet": True, "geburtstage": out}
 
 
 # ---------------------------------------------------------------- Sprit, Aktien, Radio
@@ -334,6 +571,119 @@ def search_radio(term):
                        for s in d if (s.get("url_resolved") or s.get("url"))]}
 
 
+# ---------------------------------------------------------------- Vorrat & Blutdruck (eigene Apps auf dem Pi)
+def _days_between(a, b):
+    return (dt.date.fromisoformat(b[:10]) - dt.date.fromisoformat(a[:10])).days
+
+
+def _count(it):
+    return sum(float(b.get("qty") or 0) for b in it.get("batches") or [])
+
+
+def _pieces(it):
+    p = it.get("pieces")
+    return p if p and (p.get("n") or 0) > 0 else None
+
+
+def _parse_amount(m):
+    t = (m or "").lower().replace(",", ".")
+    r = re.search(r"(?:(\d+)\s*[x×]\s*)?(\d+(?:\.\d+)?)\s*(kg|kilo|g|gr|mg|ml|cl|l|liter|ltr)\b", t)
+    if not r:
+        return None
+    k = int(r.group(1)) if r.group(1) else 1
+    f = {"kg": ("kg", 1), "kilo": ("kg", 1), "g": ("kg", .001), "gr": ("kg", .001), "mg": ("kg", .000001),
+         "l": ("l", 1), "liter": ("l", 1), "ltr": ("l", 1), "ml": ("l", .001), "cl": ("l", .01)}[r.group(3)]
+    return f[0], float(r.group(2)) * k * f[1]
+
+
+def _need(S, it):
+    """Gleiche Regel wie in der Vorrats-App: wie viel muss auf die Einkaufsliste?"""
+    items = {i["id"]: i for i in S.get("items", [])}
+    linked = [items[x] for x in it.get("linked") or [] if x in items]
+    mn, mx = it.get("min"), it.get("max")
+    unit = "stk" if _pieces(it) else (it.get("unit") if it.get("unit") in ("kg", "l") else "stk")
+    if unit != "stk":
+        a = _parse_amount(it.get("menge"))
+        if not a or a[0] != unit or mn is None:
+            return 0
+        tot = sum(_count(o) * b[1] for o in [it] + linked for b in [_parse_amount(o.get("menge"))] if b and b[0] == unit)
+        if tot <= mn + 1e-9:
+            return max(1, int((mx - tot) / a[1] + 1e-9)) if (mx is not None and mx > tot) else int((mn - tot) / a[1] + 1e-9) + 1
+        return 0
+    c = _count(it) + sum(_count(o) for o in linked)
+    P = _pieces(it)
+    if mn is not None and c <= mn:
+        want = mx - c if (mx is not None and mx > c) else mn - c + 1
+        return max(1, -(-want // P["n"])) if P else want
+    return 0
+
+
+def fetch_vorrat():
+    d = http_get_json(VORRAT_URL + "/api/state", timeout=8)
+    S = d.get("state") or {}
+    today = dt.date.today().isoformat()
+    mhd = []
+    for it in S.get("items") or []:
+        groups = {}
+        for b in it.get("batches") or []:
+            if not float(b.get("qty") or 0) > 0 or not b.get("mhd"):
+                continue
+            g = groups.setdefault(b["mhd"], b.get("added"))
+            if b.get("added") and (not g or b["added"] < g):
+                groups[b["mhd"]] = b["added"]
+        for m, added in groups.items():
+            try:
+                shelf = it.get("shelf")
+                fresh = True if shelf == "fresh" else False if shelf == "long" else _days_between(added or today, m) <= 90
+                left = _days_between(today, m)
+            except ValueError:
+                continue
+            if left <= (1 if fresh else 14):
+                mhd.append({"name": it.get("name", "?"), "mhd": m, "tage": left})
+    mhd.sort(key=lambda x: x["tage"])
+    knapp, seen = [], set()
+    items = {i["id"]: i for i in S.get("items") or []}
+    for it in S.get("items") or []:
+        if it["id"] in seen:
+            continue
+        grp = {it["id"], *(it.get("linked") or [])} | {o["id"] for o in items.values() if it["id"] in (o.get("linked") or [])}
+        seen |= grp
+        n = _need(S, it)
+        if n and n > 0:
+            knapp.append({"name": it.get("name", "?"), "fehlt": n})
+    knapp.sort(key=lambda x: x["name"].lower())
+    return {"mhd": mhd, "knapp": knapp}
+
+
+def fetch_blutdruck():
+    ms = http_get_json(BLUTDRUCK_URL + "/api/measurements?limit=3", timeout=8)
+    st = http_get_json(BLUTDRUCK_URL + "/api/settings", timeout=8)
+    per_day = max(1, min(3, int(st.get("per_day", 1))))
+    times = sorted((st.get("times") or ["08:00"])[:per_day])
+    days = st.get("days") or [True] * 7
+    skip = int(st.get("skip_before") or 0)
+    last = ms[0]["ts"] if ms else None
+    now = dt.datetime.now()
+    naechste = None
+    for k in range(8):
+        d = (now + dt.timedelta(days=k)).date()
+        if not days[d.weekday()]:
+            continue
+        for hhmm in times:
+            h, m = (int(x) for x in hhmm.split(":"))
+            slot = dt.datetime.combine(d, dt.time(h, m))
+            if slot <= now:
+                continue
+            if last and dt.datetime.fromisoformat(last) >= slot - dt.timedelta(minutes=skip):
+                continue  # schon vorher gemessen -> diese Erinnerung entfaellt
+            naechste = slot.isoformat(timespec="minutes")
+            break
+        if naechste:
+            break
+    return {"letzte": [{"ts": x["ts"], "sys": x["sys"], "dia": x["dia"], "puls": x.get("pulse"), "cat": x.get("cat")} for x in ms],
+            "naechste": naechste}
+
+
 # ---------------------------------------------------------------- To-dos / Teile
 def empty_state():
     return {"rev": 0, "todos": [], "teile": []}
@@ -382,7 +732,7 @@ class Handler(BaseHTTPRequestHandler):
         force = "neu" in qs
         cfg = get_config()
         try:
-            if u.path in ("/", "/index.html"):
+            if u.path in ("/", "/index.html", "/callback"):
                 with open(os.path.join(APP_DIR, "index.html"), "rb") as f:
                     return self.send(200, f.read(), "text/html; charset=utf-8")
             if u.path == "/api/ping":
@@ -397,10 +747,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, cached("warn", 600, lambda: fetch_warnings(cfg), force))
             if u.path == "/api/kalender":
                 return self.send(200, cached("kal", 300, lambda: fetch_calendar(cfg), force))
+            if u.path == "/api/geburtstage":
+                return self.send(200, cached("geb", 6 * 3600, lambda: fetch_birthdays(cfg), force))
             if u.path == "/api/sprit":
                 return self.send(200, cached("sprit", 600, lambda: fetch_fuel(cfg), force))
             if u.path == "/api/aktien":
                 return self.send(200, cached("aktien", 600, lambda: fetch_stocks(cfg), force))
+            if u.path == "/api/vorrat":
+                return self.send(200, cached("vorrat", 120, fetch_vorrat, force))
+            if u.path == "/api/blutdruck":
+                return self.send(200, cached("blutdruck", 120, fetch_blutdruck, force))
             if u.path == "/api/radio/suche":
                 term = (qs.get("q") or [""])[0].strip()
                 return self.send(200, search_radio(term) if term else {"sender": []})
@@ -418,6 +774,12 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/state":
                 ok, st = write_state(data)
                 return self.send(200 if ok else 409, st)
+            if u.path == "/api/termin":
+                return self.send(200, create_event(get_config(), data))
+            if u.path == "/api/alamos/abgleich":
+                st = sync_ics(get_config(), force=True)
+                return self.send(200 if not st.get("fehler") else 502,
+                                 public_config(get_config())["ics_status"] | {"fehler": st.get("fehler")})
             if u.path == "/api/config":
                 with lock:
                     cfg = get_config()
@@ -433,11 +795,14 @@ class Handler(BaseHTTPRequestHandler):
                 cache.clear()
                 return self.send(200, public_config(cfg))
             return self.send(404, {"fehler": "nicht gefunden"})
+        except urllib.error.HTTPError as e:
+            return self.send(502, {"fehler": "Apple-Anmeldung fehlgeschlagen" if e.code == 401 else f"HTTP {e.code} vom Kalender"})
         except Exception as e:
             return self.send(400, {"fehler": str(e)})
 
 
 if __name__ == "__main__":
     os.makedirs(DATA_DIR, exist_ok=True)
+    threading.Thread(target=sync_loop, daemon=True).start()
     print(f"Dashboard {VERSION} auf Port {PORT}, Daten in {DATA_DIR}", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
