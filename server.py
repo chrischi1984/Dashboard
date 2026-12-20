@@ -33,7 +33,7 @@ PORT = int(os.environ.get("PORT", "8090"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 VORRAT_URL = os.environ.get("VORRAT_URL", "http://127.0.0.1:8080")
 BLUTDRUCK_URL = os.environ.get("BLUTDRUCK_URL", "http://127.0.0.1:8000")
-VERSION = "V1.7"
+VERSION = "V1.8"
 UA = "Dashboard-Homeserver/1.0 (privat)"
 
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
@@ -61,6 +61,7 @@ DEFAULT_CONFIG = {
     "moto_max_regen_prob": 40,
     "radio": {"name": "ffn 80902000", "url": "https://stream.ffn.de/ffn-80902000/mp3-192"},
     "radio_suche": "ffn 80902000",
+    "radio_zuletzt": [],
     "spotify_client_id": "473a5ad70bcf4de5a46f29aa39eab351",  # öffentliche App-ID (kein Geheimnis)
     "finanz_url": "",           # Adresse des Finanzdashboards (Link in der Aktien-Kachel)
     "termin_kalender": "",      # Kalender für neue Termine aus dem Dashboard
@@ -888,6 +889,9 @@ def widget_data(cfg):
         if st:
             tuev.append({"name": b.get("name"), "stufe": st, "monat": b["tuev"][5:] + "/" + b["tuev"][:4]})
     termine = []
+    # Zeitraum: Mo–Sa bis einschließlich diesen Sonntag; sonntags zusätzlich die ganze nächste Woche
+    tage_bis_so = 6 - jetzt.weekday()
+    ende = (jetzt.date() + dt.timedelta(days=tage_bis_so if tage_bis_so > 0 else 7)).isoformat()
     try:
         kal = cached("kal", 300, lambda: fetch_calendar(cfg))
         aus = set(cfg.get("kalender_aus") or [])
@@ -900,8 +904,10 @@ def widget_data(cfg):
                     continue
             elif (t.get("ende") or t["start"]) < jetzt.strftime("%Y-%m-%dT%H:%M"):
                 continue
+            if t["start"][:10] > ende:
+                break  # Termine sind nach Start sortiert
             termine.append({"titel": t["titel"], "start": t["start"], "ganztags": bool(t.get("ganztags"))})
-            if len(termine) >= 4:
+            if len(termine) >= 40:
                 break
     except Exception:
         pass
@@ -909,6 +915,7 @@ def widget_data(cfg):
     offen = [t for t in st.get("todos", []) if not t.get("done")]
     vor = [t["titel"] for t in offen if t.get("prio") != "niedrig"]
     return {"version": VERSION, "stand": jetzt.strftime("%H:%M"), "tuev": tuev, "termine": termine,
+            "bis": ende, "naechste_woche": tage_bis_so == 0,
             "todos": vor[:5], "todos_vorrangig": len(vor), "todos_gesamt": len(offen)}
 
 
@@ -930,6 +937,37 @@ class Handler(BaseHTTPRequestHandler):
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(n).decode("utf-8") or "{}") if n else {}
+
+    def radio_stream(self, cfg):
+        """Leitet den Radio-Stream über den Pi durch: gleiche Adresse wie das Dashboard,
+        damit Edge (Tracking-Schutz, Weiterleitungen) nichts blockiert."""
+        url = (cfg.get("radio") or {}).get("url") or ""
+        if not url.startswith(("http://", "https://")):
+            return self.send(404, {"fehler": "kein Sender eingestellt"})
+        try:
+            up = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 Dashboard"}), timeout=20)
+        except Exception as e:
+            return self.send(502, {"fehler": f"Sender nicht erreichbar: {e}"})
+        ctype = up.headers.get("Content-Type", "audio/mpeg").split(";")[0]
+        if not ctype.startswith(("audio/", "application/ogg")):
+            up.close()
+            return self.send(415, {"fehler": f"Der Link liefert keinen Ton ({ctype})"})
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        try:
+            while True:
+                chunk = up.read(16384)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+        except Exception:
+            pass  # Hörer hat gestoppt oder Verbindung weg
+        finally:
+            up.close()
+            self.close_connection = True
 
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
@@ -960,6 +998,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(200, {"verfuegbar": PUSH_OK, "geraete": len(load_json(PUSH_FILE, []))})
             if u.path == "/api/widget":
                 return self.send(200, widget_data(cfg))
+            if u.path == "/radio":
+                return self.radio_stream(cfg)
             if u.path == "/api/ping":
                 return self.send(200, {"ok": True, "version": VERSION})
             if u.path == "/api/config":

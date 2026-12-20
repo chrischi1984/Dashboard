@@ -83,15 +83,18 @@ async function bauen() {
   const links = spalten.addStack();
   links.layoutVertically();
   links.size = new Size(150, 0);
+  // nur Termine bis Sonntag (sonntags bis zum nächsten Sonntag) – so viele, wie ins Widget passen
   kopf(links, "📅 Als Nächstes");
-  const anzahl = (d.tuev || []).length ? 2 : 3;
-  const termine = (d.termine || []).slice(0, anzahl);
-  if (!termine.length) zeile(links, "Keine Termine", 12, HELL);
-  for (const t of termine) {
+  const alle = d.termine || [];
+  const platz = (d.tuev || []).length ? 2 : 3;
+  const anzahl = alle.length > platz ? platz - 1 : platz;  // eine Zeile für „+ weitere“ freihalten
+  if (!alle.length) zeile(links, "Keine Termine", 12, HELL);
+  for (const t of alle.slice(0, anzahl)) {
     zeile(links, t.titel, 12, WEISS, true);
     zeile(links, wann(t), 10, HELL);
     links.addSpacer(2);
   }
+  if (alle.length > anzahl) zeile(links, `+ ${alle.length - anzahl} weitere`, 11, HELL, true);
 
   spalten.addSpacer(12);
 

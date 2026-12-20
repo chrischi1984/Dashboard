@@ -83,6 +83,7 @@ a{color:var(--accent)}
 .moto-today{display:flex;gap:12px;align-items:center;margin-bottom:8px}
 .moto-today .big{font-size:2.3em}
 .moto-today .t{font-weight:700;font-size:1.1em}
+.moto-today .dunkel{margin-left:auto;display:flex;align-items:center;gap:8px;padding:5px 12px 5px 8px;border-radius:12px;background:#1e3a8a;color:#fff}.moto-today .dunkel .mond{font-size:1.6em;font-weight:700;line-height:1}.moto-today .dunkel .t2{font-weight:700;white-space:nowrap}.moto-today .dunkel .muted{white-space:nowrap}.moto-today .dunkel .muted{color:#c7d8fb}
 .strip{display:flex;gap:2px;margin:6px 0 2px}
 .strip div{flex:1;height:22px;border-radius:4px;font-size:.66em;display:flex;align-items:flex-end;justify-content:center;color:rgba(0,0,0,.55)}
 .s-gut{background:#4ade80}.s-ok{background:#facc15}.s-bad{background:#f87171}.s-dark{background:#94a3b8}
@@ -229,7 +230,7 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
       <div class="mhalf"><div class="head">📻 Radio <span class="r" style="margin-left:auto"><button class="link small" id="radioChange">Sender ändern</button></span></div>
         <div class="radio-row"><button class="play" id="radioBtn">▶</button><div class="nm"><b id="radioName">Kein Sender gewählt</b><span class="small muted" id="radioInfo"></span></div></div>
         <div class="vol"><span title="Lautstärke Radio">🔊</span><input type="range" id="radioVol" min="0" max="1" step="0.05" value="0.8" title="Lautstärke Radio"></div>
-        <div id="radioSearch" hidden><form class="add" id="radioForm"><input id="radioQ" placeholder="Sender suchen, z. B. ffn" autocomplete="off"><button class="btn">Suchen</button></form><div class="results" id="radioRes"></div><div class="small muted" style="margin-top:8px">Oder Stream-Link direkt eintragen:</div><form class="add" id="radioLinkForm"><input id="radioLinkName" placeholder="Name" autocomplete="off" style="flex:0 0 32%"><input id="radioLink" placeholder="https://… (Audio-Link)" autocomplete="off" inputmode="url"><button class="btn">OK</button></form></div>
+        <div id="radioSearch" hidden><div id="radioZuletzt"></div><form class="add" id="radioForm"><input id="radioQ" placeholder="Sender suchen, z. B. ffn" autocomplete="off"><button class="btn">Suchen</button></form><div class="results" id="radioRes"></div><div class="small muted" style="margin-top:8px">Oder Stream-Link direkt eintragen:</div><form class="add" id="radioLinkForm"><input id="radioLinkName" placeholder="Name" autocomplete="off" style="flex:0 0 32%"><input id="radioLink" placeholder="https://… (Audio-Link)" autocomplete="off" inputmode="url"><button class="btn">OK</button></form></div>
         <audio id="audio" preload="none"></audio>
       </div>
     </div>
@@ -467,14 +468,17 @@ function renderMoto(){
   if (kalt) icon = '<span style="white-space:nowrap">❄️🥶</span>';
   if (today.regen) icon = '🌧️';
   if (today.schnee || SCHNEE.has(WX.current.weather_code)) icon = SNOW_ICON;
-  if (!today.rows.some(r => !r.past && r.s !== "dark")) icon = '<span style="color:#1e3a8a;font-weight:700">⏾</span>';
+  // Dunkelheit ist Sicht, nicht Wetter: eigene Anzeige rechts statt des Hauptsymbols
+  const jetzt = new Date(), sa = d.sunrise?.[ti] ? parseLocal(d.sunrise[ti]) : null, su = d.sunset?.[ti] ? parseLocal(d.sunset[ti]) : null;
+  const dunkel = sa && su && (jetzt < sa || jetzt >= su);
+  const dunkelHtml = dunkel ? `<div class="dunkel"><span class="mond">⏾</span><div><div class="t2">Zurzeit dunkel</div><div class="muted small">${jetzt < sa ? "hell ab " + hm(sa) : "dunkel seit " + hm(su)}</div></div></div>` : "";
   const strip = today.rows.filter(r=>r.hr>=6&&r.hr<=21).map(r=>`<div class="s-${r.past?"dark":r.s}" title="${r.hr} Uhr ${esc(r.g)}">${r.hr%3===0?r.hr:""}</div>`).join("");
   let days = "";
   for (let k = ti+1; k < Math.min(ti+4, d.time.length); k++){
     const m = motoDay(d.time[k], false), dd = parseLocal(d.time[k]);
     days += `<div class="moto-day"><span class="d">${TAGE[dd.getDay()]} ${dd.getDate()}.</span><span class="chip ${m.cls}">${m.schnee ? SNOW_ICON : m.regen ? "🌧️" : m.tmax!=null && m.tmax < CFG.moto_min_temp ? "🥶" : m.cls==="gut"?"👍":m.cls==="ok"?"〰️":"👎"}</span><span>${esc(m.verdict)}</span><span class="muted small" style="margin-left:auto">bis ${m.tmax??"–"}°</span></div>`;
   }
-  $("#moto").innerHTML = `<div class="moto-today"><span class="big">${icon}</span><div><div class="muted small">Heute</div><div class="t">${esc(today.verdict)}</div></div></div>
+  $("#moto").innerHTML = `<div class="moto-today"><span class="big">${icon}</span><div><div class="muted small">Heute</div><div class="t">${esc(today.verdict)}</div></div>${dunkelHtml}</div>
     <div class="strip">${strip}</div><div class="small muted">grün = passt · gelb = geht · rot = lieber nicht · grau = dunkel/vorbei</div>
     <div class="moto-days">${days}</div>${bikesHtml()}`;
 }
@@ -640,32 +644,35 @@ window.clearBought = () => save(s => { s.teile = s.teile.filter(p => p.done ? s.
 
 /* ---------------- Musik ---------------- */
 const audio = $("#audio");
+let radioVerbinde = false, radioWecker = null;
 function renderRadio(){
   const r = CFG?.radio || {};
   $("#radioName").textContent = r.name || "Kein Sender gewählt";
-  $("#radioInfo").textContent = r.url ? (audio.paused ? "pausiert" : "läuft") : "Tipp auf „Sender ändern“";
-  $("#radioBtn").textContent = audio.paused ? "▶" : "❚❚";
+  const laeuft = !audio.paused && !radioVerbinde;
+  $("#radioInfo").textContent = !r.url ? "Tipp auf „Sender ändern“" : radioVerbinde ? "verbinde …" : laeuft ? "läuft" : "pausiert";
+  $("#radioBtn").textContent = radioVerbinde ? "…" : laeuft ? "❚❚" : "▶";
 }
-$("#radioBtn").addEventListener("click", async () => {
+function radioStopp(){ radioVerbinde = false; clearTimeout(radioWecker); audio.pause(); audio.removeAttribute("src"); audio.load(); renderRadio(); }
+$("#radioBtn").addEventListener("click", () => {
   const r = CFG?.radio; if (!r?.url){ showRadioSearch(); return; }
-  if (audio.paused){
-    // Spotify-Meldungen der nächsten Sekunden ignorieren, sonst stoppt die eigene Pause gleich wieder das Radio
-    SP.ruheBis = Date.now() + 4000;
-    if (SP.player && !SP.paused){ try { await SP.player.pause(); } catch(_){} }
-    if (audio.src !== r.url) audio.src = r.url;
-    for (let v = 0; v < 2; v++){
-      try { await audio.play(); break; }
-      catch(e){ if (e.name === "AbortError" && v === 0) { audio.src = r.url; continue; } toast("Radio startet nicht: "+e.message); }
-    }
-  }
-  else { audio.pause(); audio.removeAttribute("src"); audio.load(); }
-  renderRadio();
+  if (radioVerbinde || !audio.paused){ radioStopp(); return; }  // Klick während Verbinden = abbrechen, ohne Fehlermeldung
+  // Spotify-Meldungen der nächsten Sekunden ignorieren, sonst stoppt die eigene Pause gleich wieder das Radio
+  SP.ruheBis = Date.now() + 6000;
+  radioVerbinde = true; renderRadio();
+  // play() sofort im Klick aufrufen (sonst blockt der Browser die Wiedergabe), Spotify parallel pausieren
+  audio.src = DEMO ? r.url : "/radio?t=" + Date.now();  // über den Pi durchgeleitet
+  audio.play().catch(e => { if (e.name === "AbortError" || !radioVerbinde) return; radioVerbinde = false; renderRadio();
+    toast(e.name === "NotSupportedError" ? "Der Sender-Link ist kein Audio-Stream – bitte unter „Sender ändern“ neu wählen" : "Radio startet nicht: " + e.message); });
+  if (SP.player && !SP.paused) Promise.race([SP.player.pause(), new Promise(r => setTimeout(r, 1500))]).catch(()=>{});
+  clearTimeout(radioWecker);
+  radioWecker = setTimeout(() => { if (radioVerbinde){ radioStopp(); toast("Sender antwortet nicht – nochmal versuchen"); } }, 45000);
 });
-audio.addEventListener("playing", renderRadio); audio.addEventListener("pause", renderRadio);
-audio.addEventListener("error", () => { if (audio.getAttribute("src")) { toast("Sender nicht erreichbar"); renderRadio(); } });
+audio.addEventListener("playing", () => { radioVerbinde = false; clearTimeout(radioWecker); renderRadio(); });
+audio.addEventListener("pause", renderRadio);
+audio.addEventListener("error", () => { if (audio.getAttribute("src") && radioVerbinde) { radioStopp(); toast("Sender nicht erreichbar"); } });
 $("#radioVol").addEventListener("input", e => { audio.volume = +e.target.value; try{localStorage.setItem("vol", e.target.value);}catch(_){} });
 try { const v = localStorage.getItem("vol"); if (v){ $("#radioVol").value = v; audio.volume = +v; } } catch(_){}
-function showRadioSearch(q){ $("#radioSearch").hidden = false; if (q){ $("#radioQ").value = q; doRadioSearch(q); } $("#radioQ").focus(); }
+function showRadioSearch(q){ $("#radioSearch").hidden = false; renderZuletzt(); if (q){ $("#radioQ").value = q; doRadioSearch(q); } $("#radioQ").focus(); }
 $("#radioChange").addEventListener("click", () => { const s = $("#radioSearch"); s.hidden ? showRadioSearch($("#radioQ").value || CFG.radio_suche) : (s.hidden = true); });
 $("#radioForm").addEventListener("submit", ev => { ev.preventDefault(); doRadioSearch($("#radioQ").value); });
 async function doRadioSearch(q){
@@ -676,24 +683,33 @@ async function doRadioSearch(q){
     $("#radioRes").innerHTML = j.sender.length ? j.sender.map((s,i)=>`<button onclick="pickRadio(${i})"><b>${esc(s.name)}</b> <span class="small muted">${esc(s.info)}</span></button>`).join("") : `<span class="muted small">Nichts gefunden. Versuch's mit „ffn“.</span>`;
   } catch(e){ $("#radioRes").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 }
+// Sender setzen und in „Zuletzt gehört“ merken (max. 5)
+async function setRadio(name, url){
+  const alt = (CFG.radio_zuletzt || []).filter(x => x.url !== url);
+  if (CFG.radio?.url && CFG.radio.url !== url && !alt.some(x => x.url === CFG.radio.url)) alt.unshift(CFG.radio);
+  try { CFG = await api("/api/config", {radio:{name, url}, radio_zuletzt: [{name, url}, ...alt].slice(0, 5)}); }
+  catch(e){ toast("Nicht gespeichert: " + e.message); return false; }
+  $("#radioSearch").hidden = true; radioStopp(); $("#radioBtn").click(); return true;
+}
+function renderZuletzt(){
+  const l = (CFG?.radio_zuletzt || []).filter(x => x.url !== CFG?.radio?.url);
+  $("#radioZuletzt").innerHTML = l.length ? `<div class="small muted" style="margin-bottom:4px">Zuletzt gehört:</div><div class="results">${l.map((s,i) => `<button onclick="pickZuletzt(${i})"><b>${esc(s.name)}</b></button>`).join("")}</div><div style="height:8px"></div>` : "";
+  window._zul = l;
+}
+window.pickZuletzt = i => { const s = window._zul[i]; if (s) setRadio(s.name, s.url); };
 $("#radioLinkForm").addEventListener("submit", async ev => {
   ev.preventDefault();
   const url = $("#radioLink").value.trim(), name = $("#radioLinkName").value.trim() || "Eigener Sender";
   if (!/^https?:\/\//i.test(url)){ toast("Bitte einen Link mit https:// eintragen"); return; }
-  try { CFG = await api("/api/config", {radio:{name, url}}); } catch(e){ toast("Nicht gespeichert: "+e.message); return; }
-  $("#radioLink").value = ""; $("#radioLinkName").value = ""; $("#radioSearch").hidden = true;
-  audio.pause(); audio.removeAttribute("src"); renderRadio(); $("#radioBtn").click();
+  if (await setRadio(name, url)) { $("#radioLink").value = ""; $("#radioLinkName").value = ""; }
 });
-window.pickRadio = async i => {
-  const s = window._res[i]; CFG = await api("/api/config", {radio:{name:s.name, url:s.url}});
-  $("#radioSearch").hidden = true; audio.pause(); audio.removeAttribute("src"); renderRadio(); $("#radioBtn").click();
-};
+window.pickRadio = i => { const s = window._res[i]; if (s) setRadio(s.name, s.url); };
 /* ---------------- Spotify (Web Playback SDK, Anmeldung ohne Geheimnis per PKCE) ---------------- */
 const SP = {player:null, device:null, paused:true, ready:false};
 const spRedirect = () => location.origin + "/callback";
 const spLS = { get(){ try { return JSON.parse(localStorage.getItem("spotify")||"null"); } catch(_){ return null; } },
                set(v){ try { v ? localStorage.setItem("spotify", JSON.stringify(v)) : localStorage.removeItem("spotify"); } catch(_){} } };
-function stopRadio(){ if (!audio.paused){ audio.pause(); audio.removeAttribute("src"); audio.load(); renderRadio(); } }
+function stopRadio(){ if (!audio.paused || radioVerbinde) radioStopp(); }
 async function spLogin(){
   const rnd = crypto.getRandomValues(new Uint8Array(48)), verifier = btoa(String.fromCharCode(...rnd)).replace(/[^a-zA-Z0-9]/g,"").slice(0,64);
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
@@ -990,7 +1006,7 @@ function demoApi(path, body){
   return Promise.reject(new Error("unbekannt"));
 }
 const DEMO_CFG = {ort:"Laßrönne", lat:53.392, lon:10.158, moto_min_temp:10, moto_max_boe:50, moto_max_regen_prob:40, sprit_sorte:"e5", sprit_radius:10, sprit_favoriten:["s5"], motorraeder:[{name:"CF Moto",tuev:"2026-12"},{name:"Z650",tuev:"2026-11"},{name:"Auto Mama",tuev:"2027-06"}],
-  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-abcd…/cal.ics","…/private-wxyz…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V1.7"};
+  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", radio_zuletzt:[{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"},{name:"NDR 2",url:"https://x.example/ndr2"},{name:"Radio Hamburg",url:"https://x.example/rhh"}], hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-abcd…/cal.ics","…/private-wxyz…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V1.8"};
 let DEMO_STATE = {rev:1, todos:[
   {id:"a1", titel:"Klingel draußen reparieren", prio:"hoch", done:false},
   {id:"a2", titel:"Kameras im Außenbereich montieren", prio:"hoch", done:false},
