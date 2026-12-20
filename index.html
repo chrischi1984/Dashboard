@@ -11,8 +11,9 @@
 <title>Dashboard</title>
 <meta name="claude:search" content="Persönliches Heim-Dashboard in Königsblau mit hellblauen Kacheln: Wetter mit 3-Tage-Vorhersage, Motorrad-Check, Wochentermine, To-do-Liste mit Teileliste, Technik-Einkaufsliste, Radio, App-Buttons, Spritpreise und Aktien. Läuft auf einem Raspberry Pi; ohne Server zeigt es Beispieldaten.">
 
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231a3a9c'/%3E%3Crect x='10' y='10' width='20' height='20' rx='4' fill='%23d6e4ff'/%3E%3Crect x='34' y='10' width='20' height='20' rx='4' fill='%23d6e4ff'/%3E%3Crect x='10' y='34' width='44' height='20' rx='4' fill='%23d6e4ff'/%3E%3C/svg%3E">
-<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%231a3a9c'/%3E%3Crect x='10' y='10' width='20' height='20' rx='4' fill='%23d6e4ff'/%3E%3Crect x='34' y='10' width='20' height='20' rx='4' fill='%23d6e4ff'/%3E%3Crect x='10' y='34' width='44' height='20' rx='4' fill='%23d6e4ff'/%3E%3C/svg%3E">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="manifest" href="icons/manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <style>
 :root{
   --bg:#1a3a9c; --bg2:#122c80;
@@ -90,7 +91,7 @@ a{color:var(--accent)}
 .bike{background:var(--tile2);border-radius:10px;padding:8px 10px}
 .bike .top{display:flex;align-items:center;gap:8px;font-weight:700}
 .bike .tuev{margin-left:auto;font-size:.85em;font-weight:600;border-radius:999px;padding:2px 9px;background:#fff;color:var(--mute)}
-.bike .tuev.soon{background:var(--okbg);color:var(--ok)}.bike .tuev.due{background:var(--badbg);color:var(--bad)}
+.bike .tuev.faellig{background:#fb923c;color:#fff;box-shadow:0 0 0 2px #fed7aa}.bike .tuev.abgelaufen{background:#dc2626;color:#fff;box-shadow:0 0 0 2px #fecaca}
 .bike .it{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:.92em}
 .bike .it span{flex:1}
 .bike .add input{padding:5px 9px}.bike .add .btn{padding:5px 10px}
@@ -219,7 +220,7 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
         <div class="radio-row"><img id="spotCover" alt="" style="width:46px;height:46px;border-radius:8px;object-fit:cover;display:none"><div class="nm"><b id="spotTitle">Spotify</b><span class="small muted" id="spotHint">Weiterhören, wo du aufgehört hast</span></div>
           <button class="ibtn" id="spotPrev" title="Zurück" hidden style="font-size:1.3em">⏮</button><button class="play" id="spotBtn" title="Abspielen">▶</button><button class="ibtn" id="spotNext" title="Weiter" hidden style="font-size:1.3em">⏭</button></div>
         <div class="vol" id="spotVolRow" hidden><span title="Lautstärke Spotify">🔊</span><input type="range" id="spotVol" min="0" max="1" step="0.05" value="0.8" title="Lautstärke Spotify"></div>
-        <div class="small" style="margin-top:6px"><button class="link small" id="spotLogin" hidden>Mit Spotify verbinden</button><button class="link small" id="spotLogout" hidden>Spotify trennen</button></div>
+        <div class="small" style="margin-top:6px"><button class="link small" id="spotLogin" hidden>Mit Spotify verbinden</button></div>
       </div>
       <div class="mhalf"><div class="head">📻 Radio <span class="r" style="margin-left:auto"><button class="link small" id="radioChange">Sender ändern</button></span></div>
         <div class="radio-row"><button class="play" id="radioBtn">▶</button><div class="nm"><b id="radioName">Kein Sender gewählt</b><span class="small muted" id="radioInfo"></span></div></div>
@@ -262,6 +263,14 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
       <label>Motorräder – eins pro Zeile: Name und TÜV (Monat/Jahr)</label><textarea name="motorraeder" rows="2" placeholder="CF Moto 05/2027"></textarea>
       <div class="hint">Zum Beispiel „CF Moto 05/2027“. Termine im Kalender mit dem Namen im Titel erscheinen automatisch beim Motorrad.</div>
       <div class="three"><div><label>Mindesttemperatur °C</label><input name="moto_min_temp" type="number"></div><div><label>Max. Böen km/h</label><input name="moto_max_boe" type="number"></div><div><label>Max. Regenrisiko %</label><input name="moto_max_regen_prob" type="number"></div></div>
+    </fieldset>
+    <fieldset><legend>Push-Mitteilungen (TÜV)</legend>
+      <div class="hint" id="pushInfo">Prüfe …</div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px"><button type="button" class="btn" id="pushAn">Auf diesem Gerät einschalten</button><button type="button" class="link small" id="pushTest">Test-Mitteilung schicken</button></div>
+    </fieldset>
+    <fieldset><legend>Spotify</legend>
+      <div class="hint" id="spotCfgInfo">Gilt nur für diesen PC.</div>
+      <button type="button" class="link small" id="spotLogout" hidden>Spotify auf diesem PC trennen</button>
     </fieldset>
     <fieldset><legend>Spritpreise (Tankerkönig)</legend>
       <label>API-Schlüssel</label><input name="tankerkoenig_key" type="password" autocomplete="off" id="tkKey">
@@ -465,7 +474,8 @@ function renderMoto(){
 function tuevInfo(s){
   const m = /^(\d{4})-(\d{2})$/.exec(s||""); if (!m) return {t:"TÜV: –", c:""};
   const now = new Date(), diff = (+m[1]-now.getFullYear())*12 + (+m[2]-1-now.getMonth());
-  return {t:`TÜV ${m[2]}/${m[1]}`, c: diff <= 0 ? "due" : diff <= 2 ? "soon" : ""};
+  // ab dem 1. des TÜV-Monats gelb-orange, ab dem 1. des Folgemonats rot
+  return diff < 0 ? {t:`⚠️ TÜV abgelaufen ${m[2]}/${m[1]}`, c:"abgelaufen"} : diff === 0 ? {t:`TÜV fällig ${m[2]}/${m[1]}`, c:"faellig"} : {t:`TÜV ${m[2]}/${m[1]}`, c:""};
 }
 function bikesHtml(){
   const bikes = CFG.motorraeder || []; if (!bikes.length) return "";
@@ -610,7 +620,16 @@ function renderRadio(){
 }
 $("#radioBtn").addEventListener("click", async () => {
   const r = CFG?.radio; if (!r?.url){ showRadioSearch(); return; }
-  if (audio.paused){ if (SP.player && !SP.paused) SP.player.pause(); if (audio.src !== r.url) audio.src = r.url; try { await audio.play(); } catch(e){ toast("Radio startet nicht: "+e.message); } }
+  if (audio.paused){
+    // Spotify-Meldungen der nächsten Sekunden ignorieren, sonst stoppt die eigene Pause gleich wieder das Radio
+    SP.ruheBis = Date.now() + 4000;
+    if (SP.player && !SP.paused){ try { await SP.player.pause(); } catch(_){} }
+    if (audio.src !== r.url) audio.src = r.url;
+    for (let v = 0; v < 2; v++){
+      try { await audio.play(); break; }
+      catch(e){ if (e.name === "AbortError" && v === 0) { audio.src = r.url; continue; } toast("Radio startet nicht: "+e.message); }
+    }
+  }
   else { audio.pause(); audio.removeAttribute("src"); audio.load(); }
   renderRadio();
 });
@@ -678,7 +697,7 @@ async function spCallback(){
 }
 function spUI(st){
   const connected = !!spLS.get();
-  $("#spotLogin").hidden = MOBILE || connected || !CFG?.spotify_client_id; $("#spotLogout").hidden = MOBILE || !connected;
+  $("#spotLogin").hidden = MOBILE || connected || !CFG?.spotify_client_id; $("#spotLogout").hidden = MOBILE || !connected; $("#spotCfgInfo").textContent = MOBILE ? "Auf dem Handy öffnet der Spotify-Knopf die Spotify-App." : connected ? "Auf diesem PC verbunden." : "Auf diesem PC nicht verbunden – verbinden über die Musik-Kachel.";
   $("#spotPrev").hidden = $("#spotNext").hidden = $("#spotVolRow").hidden = MOBILE || !connected;
   if (st && st.track_window?.current_track){
     const tr = st.track_window.current_track;
@@ -696,7 +715,7 @@ function spInit(){
     SP.player = new Spotify.Player({ name: "Dashboard", volume: +$("#spotVol").value, getOAuthToken: async cb => cb(await spAccess()) });
     SP.player.addListener("ready", ({device_id}) => { SP.device = device_id; SP.ready = true; spUI(); });
     SP.player.addListener("not_ready", () => { SP.ready = false; });
-    SP.player.addListener("player_state_changed", st => { if (!st) return; SP.paused = st.paused; if (!st.paused) stopRadio(); spUI(st); });
+    SP.player.addListener("player_state_changed", st => { if (!st) return; SP.paused = st.paused; if (!st.paused && Date.now() > (SP.ruheBis||0)) stopRadio(); spUI(st); });
     ["initialization_error","authentication_error","account_error"].forEach(ev => SP.player.addListener(ev, ({message}) => toast("Spotify: " + message)));
     SP.player.connect();
   };
@@ -706,7 +725,7 @@ function spInit(){
 try { const v = localStorage.getItem("spvol"); if (v) $("#spotVol").value = v; } catch(_){}
 $("#spotVol").addEventListener("input", e => { SP.player?.setVolume(+e.target.value); try { localStorage.setItem("spvol", e.target.value); } catch(_){} });
 $("#spotLogin").addEventListener("click", spLogin);
-$("#spotLogout").addEventListener("click", () => { spLS.set(null); SP.player?.disconnect(); SP.player = null; SP.paused = true; spUI(); });
+$("#spotLogout").addEventListener("click", () => { if (!confirm("Spotify auf diesem PC wirklich trennen? Danach musst du dich neu anmelden.")) return; spLS.set(null); SP.player?.disconnect(); SP.player = null; SP.paused = true; spUI(); });
 $("#spotPrev").addEventListener("click", () => SP.player?.previousTrack());
 $("#spotNext").addEventListener("click", () => SP.player?.nextTrack());
 $("#spotBtn").addEventListener("click", async () => {
@@ -716,13 +735,43 @@ $("#spotBtn").addEventListener("click", async () => {
   }
   if (!SP.ready){ toast("Spotify startet noch …"); return; }
   if (!SP.paused){ SP.player.pause(); return; }
-  stopRadio();
+  SP.ruheBis = 0; stopRadio();
   const st = await SP.player.getCurrentState();
   if (st){ SP.player.resume(); return; }
   // Wiedergabe auf dieses Gerät holen: setzt fort, was zuletzt lief
   const tok = await spAccess();
   const r = await fetch("https://api.spotify.com/v1/me/player", {method:"PUT", headers:{Authorization:"Bearer "+tok, "Content-Type":"application/json"}, body: JSON.stringify({device_ids:[SP.device], play:true})});
   if (!r.ok && r.status !== 204) toast("Spotify: Wiedergabe ließ sich nicht starten (" + r.status + ")");
+});
+
+/* ---------------- Push-Mitteilungen ---------------- */
+const PUSH_GEHT = "serviceWorker" in navigator && "PushManager" in window && !DEMO;
+if (PUSH_GEHT) navigator.serviceWorker.register("/sw.js").catch(()=>{});
+async function pushStatus(){
+  const info = $("#pushInfo"), an = $("#pushAn");
+  if (DEMO){ info.textContent = "In der Vorschau nicht verfügbar."; an.disabled = true; return; }
+  if (!PUSH_GEHT){ info.textContent = MOBILE ? "Öffne das Dashboard über das Symbol auf dem Home-Bildschirm (Teilen → Zum Home-Bildschirm), dann lassen sich Mitteilungen einschalten." : "Dieser Browser unterstützt keine Push-Mitteilungen."; an.disabled = true; return; }
+  let st = {}; try { st = await api("/api/push/status"); } catch(_){}
+  if (st.verfuegbar === false){ info.textContent = "Auf dem Pi fehlt noch das Push-Modul – Container einmal mit „docker compose up -d“ neu starten."; an.disabled = true; return; }
+  const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+  if (Notification.permission === "denied") info.textContent = "Mitteilungen sind blockiert – in den Geräte-Einstellungen für das Dashboard erlauben.";
+  else if (sub && Notification.permission === "granted") { info.textContent = `Auf diesem Gerät eingeschaltet · ${st.geraete||1} Gerät(e) insgesamt. Du bekommst „TÜV fällig“ am 1. des TÜV-Monats und „TÜV abgelaufen“ am 1. des Folgemonats.`; an.textContent = "Neu verbinden"; }
+  else { info.textContent = `Auf diesem Gerät aus${st.geraete?` · ${st.geraete} anderes Gerät eingeschaltet`:""}.`; an.textContent = "Auf diesem Gerät einschalten"; }
+  an.disabled = false;
+}
+function b64ToBytes(b){ const s = atob((b + "=".repeat((4 - b.length % 4) % 4)).replace(/-/g,"+").replace(/_/g,"/")); return Uint8Array.from(s, c => c.charCodeAt(0)); }
+$("#pushAn").addEventListener("click", async () => {
+  try {
+    if (await Notification.requestPermission() !== "granted") return pushStatus();
+    const reg = await navigator.serviceWorker.ready, {key} = await api("/api/push/key");
+    let sub = await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe();
+    sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:b64ToBytes(key)});
+    await api("/api/push/subscribe", sub.toJSON()); toast("Push-Mitteilungen eingeschaltet");
+  } catch(e){ toast("Einschalten fehlgeschlagen: " + e.message); }
+  pushStatus();
+});
+$("#pushTest").addEventListener("click", async () => {
+  try { const r = await api("/api/push/test", {}); toast(r.gesendet ? `Test an ${r.gesendet} Gerät(e) geschickt` : "Noch kein Gerät eingeschaltet"); } catch(e){ toast(e.message); }
 });
 
 /* ---------------- Apps ---------------- */
@@ -750,7 +799,7 @@ async function loadFuel(force){
     $("#spritSorte").textContent = {e5:"Super E5",e10:"Super E10",diesel:"Diesel"}[j.sorte];
     const fmt = p => { const s = p.toFixed(3); return `${s.slice(0,-1)}<sup>${s.slice(-1)}</sup> €`; };
     const cheapest = Math.min(...j.tankstellen.map(s=>s.preis));
-    $("#sprit").innerHTML = j.tankstellen.length ? `<div class="lst">${j.tankstellen.map(s=>`<div class="it"><button class="star ${s.fav?"on":""}" onclick="toggleFav('${esc(s.id)}')" title="${s.fav?"Favorit entfernen":"Als Favorit merken"}">${s.fav?"★":"☆"}</button><div class="n"><b>${s.preis===cheapest?"🥇 ":""}${esc(s.name)}</b><small>${esc(s.ort)} · ${(s.km??0).toFixed(1)} km</small></div><span class="price">${fmt(s.preis)}</span><a class="ibtn" target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${s.lat},${s.lng}" title="Route">🧭</a></div>`).join("")}</div>` : `<div class="muted small">Gerade keine offene Tankstelle im Umkreis.</div>`;
+    $("#sprit").innerHTML = j.tankstellen.length ? `<div class="lst">${j.tankstellen.map(s=>`<div class="it"><button class="star ${s.fav?"on":""}" onclick="toggleFav('${esc(s.id)}')" title="${s.fav?"Favorit entfernen":"Als Favorit merken"}">${s.fav?"★":"☆"}</button><div class="n"><b>${s.preis===cheapest?"🥇 ":""}${esc(s.name)}${s.orlen?' <span title="ORLEN-Gruppe – Gutscheinkarte gilt hier">💳</span>':""}</b><small>${esc(s.ort)} · ${(s.km??0).toFixed(1)} km</small></div><span class="price">${fmt(s.preis)}</span><a class="ibtn" target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${s.lat},${s.lng}" title="Route">🧭</a></div>`).join("")}</div>` : `<div class="muted small">Gerade keine offene Tankstelle im Umkreis.</div>`;
   } catch(e){ $("#sprit").innerHTML = `<div class="err">Spritpreise: ${esc(e.message)}</div>`; }
 }
 window.toggleFav = async id => {
@@ -792,7 +841,7 @@ async function loadBlutdruck(force){
 }
 
 /* ---------------- Einstellungen ---------------- */
-window.openCfg = () => {
+window.openCfg = () => { pushStatus();
   const f = $("#cfgForm");
   ["ort","lat","lon","apple_id","moto_min_temp","moto_max_boe","moto_max_regen_prob","sprit_sorte","sprit_radius"].forEach(k => f.elements[k].value = CFG[k] ?? "");
   f.elements.apple_pw.value = ""; f.elements.apple_pw.placeholder = CFG.hat_apple_pw ? "•••••• gespeichert (leer lassen = behalten)" : "xxxx-xxxx-xxxx-xxxx";
@@ -899,7 +948,7 @@ function demoApi(path, body){
   if (p === "/api/wetter") return ok(demoWeather());
   if (p === "/api/warnungen") return ok({warnungen:[{titel:"Amtliche WARNUNG vor STURMBÖEN", text:"Es treten Sturmböen mit Geschwindigkeiten um 70 km/h aus westlicher Richtung auf.", stufe:"moderate", von:new Date().toISOString(), bis:new Date(Date.now()+8*36e5).toISOString()}]});
   if (p === "/api/kalender") return ok(demoCal());
-  if (p === "/api/sprit"){ const favs = DEMO_CFG.sprit_favoriten||[]; const all = [{id:"s1",name:"Hoyer",ort:"Luhdorfer Str. 2, Winsen",preis:1.689,km:4.1,lat:53.36,lng:10.2},{id:"s2",name:"Aral",ort:"Lüneburger Str. 44, Winsen",preis:1.719,km:5.3,lat:53.35,lng:10.21},{id:"s3",name:"Shell",ort:"Hamburger Str. 1, Winsen",preis:1.749,km:5.0,lat:53.36,lng:10.22},{id:"s4",name:"Star",ort:"Bahnhofstr. 10, Winsen",preis:1.759,km:5.6,lat:53.35,lng:10.22},{id:"s5",name:"Esso",ort:"Elbuferstr. 3, Drennhausen",preis:1.779,km:3.2,lat:53.40,lng:10.18}];
+  if (p === "/api/sprit"){ const favs = DEMO_CFG.sprit_favoriten||[]; const all = [{id:"s1",name:"Hoyer",ort:"Luhdorfer Str. 2, Winsen",preis:1.689,km:4.1,lat:53.36,lng:10.2},{id:"s2",name:"Aral",ort:"Lüneburger Str. 44, Winsen",preis:1.719,km:5.3,lat:53.35,lng:10.21},{id:"s3",name:"Shell",ort:"Hamburger Str. 1, Winsen",preis:1.749,km:5.0,lat:53.36,lng:10.22},{id:"s4",name:"Star",ort:"Bahnhofstr. 10, Winsen",preis:1.759,km:5.6,lat:53.35,lng:10.22,orlen:true},{id:"s5",name:"Esso",ort:"Elbuferstr. 3, Drennhausen",preis:1.779,km:3.2,lat:53.40,lng:10.18}];
     return ok({eingerichtet:true, sorte:"e5", tankstellen:[...all.filter(s=>favs.includes(s.id)).map(s=>({...s,fav:true})), ...all.filter(s=>!favs.includes(s.id)).slice(0,4).map(s=>({...s,fav:false}))]}); }
   if (p === "/api/aktien") return ok({aktien:[{name:"Beiersdorf",symbol:"BEI.DE",kurs:118.45,waehrung:"EUR",prozent:0.84},{name:"Hensoldt",symbol:"HAG.DE",kurs:71.2,waehrung:"EUR",prozent:-1.37}]});
   if (p === "/api/geburtstage"){ const t = new Date(Date.now()+864e5); return ok({eingerichtet:true, geburtstage:[{name:"Max Mustermann", monat:t.getMonth()+1, tag:t.getDate(), jahr:1990}]}); }
@@ -912,8 +961,8 @@ function demoApi(path, body){
   if (p === "/api/radio/suche") return ok({sender:[{name:"ffn 80902000",url:"",info:"MP3 192"},{name:"radio ffn",url:"",info:"AAC 128"},{name:"ffn 90er",url:"",info:"MP3 192"}]});
   return Promise.reject(new Error("unbekannt"));
 }
-const DEMO_CFG = {ort:"Laßrönne", lat:53.392, lon:10.158, moto_min_temp:10, moto_max_boe:50, moto_max_regen_prob:40, sprit_sorte:"e5", sprit_radius:10, sprit_favoriten:["s5"], motorraeder:[{name:"CF Moto",tuev:"2027-02"},{name:"Z650",tuev:"2027-06"}],
-  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-j4zu…/cal.ics","…/private-ZGjM…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V1.5"};
+const DEMO_CFG = {ort:"Laßrönne", lat:53.392, lon:10.158, moto_min_temp:10, moto_max_boe:50, moto_max_regen_prob:40, sprit_sorte:"e5", sprit_radius:10, sprit_favoriten:["s5"], motorraeder:[{name:"CF Moto",tuev:"2026-12"},{name:"Z650",tuev:"2026-11"},{name:"Auto Mama",tuev:"2027-06"}],
+  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-abcd…/cal.ics","…/private-wxyz…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V1.6"};
 let DEMO_STATE = {rev:1, todos:[
   {id:"a1", titel:"Klingel draußen reparieren", prio:"hoch", done:false},
   {id:"a2", titel:"Kameras im Außenbereich montieren", prio:"hoch", done:false},

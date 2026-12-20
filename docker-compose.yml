@@ -4,13 +4,15 @@ services:
     container_name: dashboard
     restart: unless-stopped
     working_dir: /app
-    command: python -u /app/server.py
+    # beim ersten Start einmalig das Push-Modul nach ~/dashboard-daten/pylib installieren
+    command: sh -c "[ -d /data/pylib/pywebpush ] || pip install --quiet --no-cache-dir --target /data/pylib 'pywebpush>=2.0'; exec python -u /app/server.py"
     environment:
       - TZ=Europe/Berlin
       - APP_DIR=/app
       - DATA_DIR=/data
       - PORT=8090
       - HOST=127.0.0.1
+      - PYTHONPATH=/data/pylib
     volumes:
       - ./:/app:ro
       - ${HOME}/dashboard-daten:/data

@@ -33,7 +33,7 @@ PORT = int(os.environ.get("PORT", "8090"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 VORRAT_URL = os.environ.get("VORRAT_URL", "http://127.0.0.1:8080")
 BLUTDRUCK_URL = os.environ.get("BLUTDRUCK_URL", "http://127.0.0.1:8000")
-VERSION = "V1.5"
+VERSION = "V1.6"
 UA = "Dashboard-Homeserver/1.0 (privat)"
 
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
@@ -471,10 +471,109 @@ def sync_ics(cfg, force=False):
     return st
 
 
+
+# ---------------------------------------------------------------- Push-Mitteilungen (Web-Push, iPhone ab iOS 16.4)
+# pywebpush wird beim Start des Containers einmalig nach /data/pylib installiert (siehe docker-compose.yml).
+try:
+    from pywebpush import webpush, WebPushException
+    from py_vapid import Vapid
+    from cryptography.hazmat.primitives import serialization
+    PUSH_OK = True
+except Exception:
+    PUSH_OK = False
+
+VAPID_FILE = os.path.join(DATA_DIR, "vapid_private.pem")
+PUSH_FILE = os.path.join(DATA_DIR, "push-geraete.json")
+PUSH_LOG = os.path.join(DATA_DIR, "push-gesendet.json")
+
+
+def _vapid():
+    if os.path.exists(VAPID_FILE):
+        return Vapid.from_file(VAPID_FILE)
+    v = Vapid()
+    v.generate_keys()
+    v.save_key(VAPID_FILE)
+    os.chmod(VAPID_FILE, 0o600)
+    return v
+
+
+def push_public_key():
+    raw = _vapid().public_key.public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def send_push(title, body, tag="dashboard"):
+    """Schickt eine Mitteilung an alle eingerichteten Geräte, gibt die Zahl der erfolgreichen zurück."""
+    if not PUSH_OK:
+        return 0
+    _vapid()
+    payload = json.dumps({"title": title, "body": body, "tag": tag})
+    with lock:
+        subs = load_json(PUSH_FILE, [])
+    ok, weg = 0, set()
+    for sub in subs:
+        try:
+            webpush(sub, data=payload, vapid_private_key=VAPID_FILE,
+                    vapid_claims={"sub": "mailto:dashboard@example.org"}, ttl=86400, headers={"urgency": "high"})
+            ok += 1
+        except WebPushException as e:
+            if getattr(e.response, "status_code", None) in (403, 404, 410):
+                weg.add(sub.get("endpoint"))
+        except Exception:
+            pass
+    if weg:
+        with lock:
+            save_json(PUSH_FILE, [x for x in load_json(PUSH_FILE, []) if x.get("endpoint") not in weg], private=True)
+    return ok
+
+
+def tuev_stufe(tuev, heute=None):
+    """'' = alles gut, 'faellig' = im TÜV-Monat, 'abgelaufen' = ab dem 1. des Folgemonats."""
+    m = re.fullmatch(r"(\d{4})-(\d{2})", tuev or "")
+    if not m:
+        return ""
+    heute = heute or dt.date.today()
+    diff = (int(m.group(1)) - heute.year) * 12 + (int(m.group(2)) - heute.month)
+    return "abgelaufen" if diff < 0 else "faellig" if diff == 0 else ""
+
+
+def check_tuev(cfg, jetzt=None):
+    """Schickt je Fahrzeug, TÜV-Datum und Stufe genau eine Mitteilung (tagsüber, 8–21 Uhr)."""
+    jetzt = jetzt or dt.datetime.now()
+    if not (8 <= jetzt.hour < 21):
+        return []
+    with lock:
+        log = load_json(PUSH_LOG, {})
+    gesendet = []
+    for b in cfg.get("motorraeder") or []:
+        stufe = tuev_stufe(b.get("tuev"), jetzt.date())
+        if not stufe:
+            continue
+        key = f"{b.get('name')}|{b.get('tuev')}|{stufe}"
+        if key in log:
+            continue
+        mmjj = b["tuev"][5:] + "/" + b["tuev"][:4]
+        if stufe == "faellig":
+            titel, text = "TÜV fällig", f"TÜV bei {b.get('name')} ist fällig ({mmjj})."
+        else:
+            titel, text = "Achtung! TÜV abgelaufen", f"Achtung! TÜV bei {b.get('name')} abgelaufen (war {mmjj})."
+        if send_push(titel, text, "tuev-" + b.get("name", "")) > 0:
+            log[key] = jetzt.isoformat(timespec="minutes")
+            gesendet.append(text)
+    if gesendet:
+        with lock:
+            save_json(PUSH_LOG, log)
+    return gesendet
+
+
 def sync_loop():
     while True:
         try:
             sync_ics(get_config())
+        except Exception:
+            pass
+        try:
+            check_tuev(get_config())
         except Exception:
             pass
         time.sleep(3600)  # stündlich prüfen, ob der nächste Abgleich fällig ist
@@ -530,6 +629,15 @@ def fetch_birthdays(cfg):
 
 
 # ---------------------------------------------------------------- Sprit, Aktien, Radio
+ORLEN_MARKEN = ("star", "orlen")  # Tankstellen der ORLEN Deutschland GmbH (Gutscheinkarten gelten dort)
+
+
+def _orlen(s):
+    marke = (s.get("brand") or "").strip().lower()
+    name = (s.get("name") or "").strip().lower()
+    return any(marke == m or marke.startswith(m + " ") or name.startswith(m + " ") for m in ORLEN_MARKEN)
+
+
 def fetch_fuel(cfg):
     if not cfg.get("tankerkoenig_key"):
         return {"eingerichtet": False, "tankstellen": []}
@@ -546,11 +654,12 @@ def fetch_fuel(cfg):
             st.append({"id": s.get("id"), "name": (s.get("brand") or s.get("name") or "").strip() or s.get("name"),
                        "ort": f"{s.get('street', '').title()} {s.get('houseNumber') or ''}, {s.get('place', '').title()}".strip(),
                        "preis": preis, "km": s.get("dist"),
-                       "lat": s.get("lat"), "lng": s.get("lng")})
+                       "lat": s.get("lat"), "lng": s.get("lng"),
+                       "orlen": _orlen(s)})
     favs = set(cfg.get("sprit_favoriten") or [])
     st.sort(key=lambda s: (s["preis"], s["km"]))
     fav = [dict(s, fav=True) for s in st if s["id"] in favs]
-    rest = [dict(s, fav=False) for s in st if s["id"] not in favs][:4]
+    rest = [dict(s, fav=False) for s in st if s["id"] not in favs][:5]
     return {"eingerichtet": True, "sorte": sorte, "tankstellen": fav + rest}
 
 
@@ -715,6 +824,41 @@ def write_state(new):
 
 
 # ---------------------------------------------------------------- HTTP
+
+# ---------------------------------------------------------------- iPhone-Widget (Scriptable)
+def widget_data(cfg):
+    """Kompakte Übersicht fürs mittlere iPhone-Widget: TÜV-Warnungen, nächste Termine, vorrangige To-dos."""
+    jetzt = dt.datetime.now()
+    tuev = []
+    for b in cfg.get("motorraeder") or []:
+        st = tuev_stufe(b.get("tuev"), jetzt.date())
+        if st:
+            tuev.append({"name": b.get("name"), "stufe": st, "monat": b["tuev"][5:] + "/" + b["tuev"][:4]})
+    termine = []
+    try:
+        kal = cached("kal", 300, lambda: fetch_calendar(cfg))
+        aus = set(cfg.get("kalender_aus") or [])
+        heute = jetzt.date().isoformat()
+        for t in kal.get("termine", []):
+            if t.get("kalender") in aus:
+                continue
+            if t.get("ganztags"):
+                if t["start"][:10] < heute or (t.get("ende") or t["start"])[:10] < heute:
+                    continue
+            elif (t.get("ende") or t["start"]) < jetzt.strftime("%Y-%m-%dT%H:%M"):
+                continue
+            termine.append({"titel": t["titel"], "start": t["start"], "ganztags": bool(t.get("ganztags"))})
+            if len(termine) >= 4:
+                break
+    except Exception:
+        pass
+    st = load_json(STATE_FILE, empty_state())
+    offen = [t for t in st.get("todos", []) if not t.get("done")]
+    vor = [t["titel"] for t in offen if t.get("prio") != "niedrig"]
+    return {"version": VERSION, "stand": jetzt.strftime("%H:%M"), "tuev": tuev, "termine": termine,
+            "todos": vor[:5], "todos_vorrangig": len(vor), "todos_gesamt": len(offen)}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "Dashboard"
 
@@ -740,9 +884,29 @@ class Handler(BaseHTTPRequestHandler):
         force = "neu" in qs
         cfg = get_config()
         try:
+            if u.path.startswith("/icons/"):
+                name = os.path.basename(u.path)
+                typ = {"png": "image/png", "webmanifest": "application/manifest+json"}.get(name.rsplit(".", 1)[-1])
+                fp = os.path.join(APP_DIR, "icons", name)
+                if typ and re.fullmatch(r"[\w.-]+", name) and os.path.isfile(fp):
+                    with open(fp, "rb") as f:
+                        return self.send(200, f.read(), typ)
+                return self.send(404, b"not found", "text/plain")
             if u.path in ("/", "/index.html", "/callback"):
                 with open(os.path.join(APP_DIR, "index.html"), "rb") as f:
                     return self.send(200, f.read(), "text/html; charset=utf-8")
+            if u.path == "/sw.js":
+                with open(os.path.join(APP_DIR, "sw.js"), "rb") as f:
+                    return self.send(200, f.read(), "text/javascript; charset=utf-8")
+            if u.path == "/api/push/key":
+                if not PUSH_OK:
+                    return self.send(503, {"fehler": "Push-Modul fehlt noch – Container einmal neu starten"})
+                return self.send(200, {"key": push_public_key()})
+            if u.path == "/api/push/status":
+                with lock:
+                    return self.send(200, {"verfuegbar": PUSH_OK, "geraete": len(load_json(PUSH_FILE, []))})
+            if u.path == "/api/widget":
+                return self.send(200, widget_data(cfg))
             if u.path == "/api/ping":
                 return self.send(200, {"ok": True, "version": VERSION})
             if u.path == "/api/config":
@@ -782,6 +946,16 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/state":
                 ok, st = write_state(data)
                 return self.send(200 if ok else 409, st)
+            if u.path == "/api/push/subscribe":
+                if not (isinstance(data, dict) and str(data.get("endpoint", "")).startswith("https://") and data.get("keys")):
+                    return self.send(400, {"fehler": "ungültiges Abo"})
+                with lock:
+                    subs = [x for x in load_json(PUSH_FILE, []) if x.get("endpoint") != data["endpoint"]]
+                    subs.append({"endpoint": data["endpoint"], "keys": data["keys"]})
+                    save_json(PUSH_FILE, subs, private=True)
+                return self.send(200, {"geraete": len(subs)})
+            if u.path == "/api/push/test":
+                return self.send(200, {"gesendet": send_push("Dashboard", "Test: Push-Mitteilungen funktionieren.", "test")})
             if u.path == "/api/termin":
                 return self.send(200, create_event(get_config(), data))
             if u.path == "/api/alamos/abgleich":
