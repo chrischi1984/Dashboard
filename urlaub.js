@@ -145,7 +145,9 @@ function aehnlicheVorlage(u){
 function spritPosten(u){
   const r = INFO.routen[u.id];
   if (!u.motorrad || !r || !r.km) return null;
-  const e = E(), verbrauch = +e.verbrauch[u.motorrad] || 5, auf = +e.aufschlag || 0;
+  if ((u.kosten || []).some(k => k.art === "tanken")) return null;   // echte Tankbelege ersetzen die Hochrechnung
+  const gemessen = verbrauchVon(u.motorrad).schnitt;
+  const e = E(), verbrauch = gemessen || +e.verbrauch[u.motorrad] || 5, auf = +e.aufschlag || 0;
   const de = INFO.sprit_de || 1.80;
   const laender = r.laender && r.laender.length ? r.laender : [{cc: "DE", km: r.km}];
   const summeKm = laender.reduce((a, l) => a + l.km, 0) || r.km;
@@ -155,12 +157,12 @@ function spritPosten(u){
   const hin = teile.reduce((a, t) => a + t.betrag, 0);
   const mal = u.route_rueck === false ? 1 : 2;              // Hin- und Rückweg, wenn nicht anders eingestellt
   return {id: "sprit", text: `⛽ Sprit (Hochrechnung${mal === 2 ? ", hin und zurück" : ""})`, betrag: hin * mal, status: "geschaetzt",
-          zahler: "ich", fuer: ["ich"], auto: true, teile, verbrauch, auf, mal, fertig: !!r.laender_fertig};
+          zahler: "ich", fuer: ["ich"], auto: true, teile, verbrauch, auf, mal, fertig: !!r.laender_fertig, gemessen: !!gemessen};
 }
 function kostenPosten(u){
   const p = (u.kosten || []).map(k => ({...k}));
   (u.buchungen || []).filter(b => +b.preis > 0).forEach(b => p.push({id: "b-" + b.id, text: b.name ? `${(ART[b.art] || "").split(" ")[0]} ${b.name}` : (ART[b.art] || ""), betrag: +b.preis,
-    status: b.gebucht ? "gebucht" : "geschaetzt", zahler: b.zahler || "ich", fuer: b.fuer || leute(u).map(x => x.id), auto: "buchung", ausgeglichen: !!b.ausgeglichen}));
+    status: b.gebucht ? "gebucht" : "geschaetzt", zahler: b.zahler || "ich", fuer: b.fuer || leute(u).map(x => x.id), auto: "buchung", ausgeglichen: !!b.ausgeglichen, beleg: b.beleg}));
   const s = spritPosten(u); if (s) { s.ausgeglichen = !!u.sprit_ausgeglichen; p.push(s); }
   return p;
 }
@@ -279,7 +281,7 @@ function karte(u){
       <div class="muted small">${datum(u.von)} – ${datum(u.bis)}${u.bis.slice(0, 4)} · ${d} ${d === 1 ? "Tag" : "Tage"}</div>
       <div class="u-tags">${tags.map(t => `<span class="u-tag">${t}</span>`).join("")}</div></div>${cd}</div>
     ${ph === "vor" ? `<div class="u-bar"><i style="width:${f.pct}%"></i></div><div class="small muted">Planung: ${f.ok} von ${f.ges} erledigt</div>` : ""}
-    ${ph === "im" ? `<div class="u-actions"><button class="btn" onclick="uAusgabe('${u.id}')">+ Ausgabe</button></div>` : ""}
+    ${ph === "im" ? `<div class="u-actions"><button class="btn" onclick="uAusgabe('${u.id}')">📷 + Ausgabe</button> <button class="btn ghost" onclick="belegNeu({urlaub:'${u.id}',art:'tanken'})">⛽ Tanken</button></div>` : ""}
     <div class="u-tabs">${tabs.map(([k, n]) => `<button class="${tab === k ? "on" : ""}" onclick="uTab('${k}')">${n}</button>`).join("")}</div>
     <div class="u-body">${({uebersicht, check: checkTab, pack: packTab, kosten: kostenTab, route: routeTab})[tab](u)}</div>
     <div class="u-foot"><button class="link small" onclick="uExport('${u.id}')">📤 Export / per E-Mail</button>${ph === "fertig" ? `<button class="link small" onclick="uAuswerten('${u.id}')">🎒 Packliste auswerten</button>` : ""}<button class="link small" style="margin-left:auto;color:var(--bad)" onclick="uLoeschen('${u.id}')">Urlaub löschen</button></div>
@@ -374,13 +376,17 @@ function packZeile(u, x, stau, mit){
 function kostenTab(u){
   const pers = leute(u), posten = kostenPosten(u), a = abrechnung(u);
   const st = {gebucht: '<span class="pill p-ok">gebucht</span>', geschaetzt: '<span class="pill p-est">geschätzt</span>', offen: '<span class="pill p-est">offen</span>', bezahlt: '<span class="pill p-ok">bezahlt</span>'};
-  let h = `<div class="sec">💶 Kosten <span class="r small muted">${pers.length} ${pers.length === 1 ? "Person" : "Personen"}</span></div>`;
-  h += posten.map(k => `<div class="it"><span style="flex:1;min-width:0">${esc(k.text)}${pers.length > 1 ? `<span class="small muted"> · bezahlt von ${k.zahler === "ich" ? "mir" : esc(nameVon(u, k.zahler))}${k.fuer && k.fuer.length < pers.length ? ` · für ${k.fuer.map(id => id === "ich" ? "mich" : esc(nameVon(u, id))).join(", ")}` : ""}</span>` : ""}</span>
+  let h = `<div class="sec">💶 Kosten <span class="r small muted">${pers.length} ${pers.length === 1 ? "Person" : "Personen"}</span></div>
+    <button class="btn" style="margin-bottom:6px" onclick="belegNeu({urlaub:'${u.id}'})">📷 Beleg / Ausgabe erfassen</button>`;
+  h += posten.map(k => `<div class="it"><span style="flex:1;min-width:0">${esc(k.text)}${k.beleg ? ` <button class="ibtn" onclick="belegZeigen('${esc(k.beleg)}')" title="Beleg ansehen">📎</button>` : ""}${pers.length > 1 ? `<span class="small muted"> · bezahlt von ${k.zahler === "ich" ? "mir" : esc(nameVon(u, k.zahler))}${k.fuer && k.fuer.length < pers.length ? ` · für ${k.fuer.map(id => id === "ich" ? "mich" : esc(nameVon(u, id))).join(", ")}` : ""}</span>` : ""}</span>
     <span>${k.auto === true ? "≈ " : ""}${eur(+k.betrag || 0)}</span>${k.ausgeglichen ? '<span class="pill p-ok">✓ ausgeglichen</span>' : st[k.status] || ""}${k.auto ? "" : `<button class="ibtn" onclick="uKostenWeg('${u.id}','${k.id}')">✕</button>`}</div>`).join("") || '<div class="empty">Noch keine Kosten.</div>';
   const s = posten.find(k => k.id === "sprit");
-  if (s) h += `<div class="hint">${fmtL(s.verbrauch)} l/100 km · ${s.teile.map(t => `${t.cc} ${t.km} km × ${t.preis.toFixed(2).replace(".", ",")} €`).join(" · ")}${s.mal === 2 ? " · ×2 (hin und zurück)" : ""} · inkl. ${String(s.auf).replace(".", ",")} € Premium-Aufschlag${s.fertig ? "" : " · Länder werden noch ermittelt"}. DE-Preis von Tankerkönig (heute), Ausland: Werte aus dem Urlaubs-Zahnrad.
+  if (s) h += `<div class="hint">${fmtL(s.verbrauch)} l/100 km${s.gemessen ? " (gemessen aus deinen Tankungen)" : ""} · ${s.teile.map(t => `${t.cc} ${t.km} km × ${t.preis.toFixed(2).replace(".", ",")} €`).join(" · ")}${s.mal === 2 ? " · ×2 (hin und zurück)" : ""} · inkl. ${String(s.auf).replace(".", ",")} € Premium-Aufschlag${s.fertig ? "" : " · Länder werden noch ermittelt"}. DE-Preis von Tankerkönig (heute), Ausland: Werte aus dem Urlaubs-Zahnrad.
     <button class="link small" onclick="uRueck('${u.id}')">${s.mal === 2 ? "nur Hinweg rechnen" : "hin und zurück rechnen"}</button></div>`;
+  else if ((u.kosten || []).some(k => k.art === "tanken")) h += `<div class="hint">Sprit: echte Tankbelege statt Hochrechnung.</div>`;
   else if (u.motorrad) h += `<div class="hint">Sprit wird hochgerechnet, sobald unter „Route & Unterkünfte“ eine GPX-Route hochgeladen ist.</div>`;
+  const maut = {}; (u.kosten || []).filter(k => k.art === "maut" && k.land).forEach(k => maut[k.land] = (maut[k.land] || 0) + (+k.betrag || 0));
+  if (Object.keys(maut).length) h += `<div class="hint">🛣️ Maut je Land: ${Object.entries(maut).map(([cc, b]) => `${flagge(cc)} ${eur(b)}`).join(" · ")}</div>`;
   h += `<form class="add u-kform" onsubmit="uKostenAdd(event,'${u.id}')"><input placeholder="Posten, z. B. Maut" required><input type="number" step="0.01" min="0" placeholder="€" style="flex:0 0 6em" required>
     <select title="Status"><option value="geschaetzt">geschätzt</option><option value="gebucht">gebucht</option><option value="bezahlt">bezahlt</option></select>
     ${pers.length > 1 ? `<select title="Wer hat bezahlt?">${pers.map(p => `<option value="${p.id}">bezahlt: ${esc(p.name)}</option>`).join("")}</select>` : ""}<button class="btn">+</button></form>`;
@@ -488,7 +494,7 @@ Object.assign(window, {
   uAusgleichDlg: id => { const u = U().find(x => x.id === id), offen = kostenPosten(u).filter(k => !k.ausgeglichen);
     $("#uqListe").innerHTML = offen.map(k => `<label class="u-chk" style="display:flex"><input type="checkbox" value="${k.id}"> ${esc(k.text)} – ${eur(+k.betrag || 0)}</label>`).join("") || '<div class="small muted">Keine offenen Posten.</div>';
     $("#uqForm").dataset.id = id; $("#uqForm").alle.checked = false; $("#uqDlg").showModal(); },
-  uAusgabe: u => { tab = "kosten"; renderUrlaub(); setTimeout(() => document.querySelector(".u-kform input")?.focus(), 50); },
+  uAusgabe: u => belegNeu({urlaub: u}),
   uLinkAdd: (ev, u) => { ev.preventDefault(); const [a, b] = ev.target.querySelectorAll("input"); let url = b.value.trim(); if (!url) return; if (!/^https?:\/\//i.test(url)) url = "https://" + url;
     mitU(u, x => (x.links ||= []).push({id: uid(), text: a.value.trim(), url})); },
   uLinkWeg: (u, id) => mitU(u, x => { x.links = (x.links || []).filter(l => l.id !== id); }),
@@ -685,7 +691,7 @@ function auswertenSpeichern(ev){
 }
 
 /* ---------------- Export / E-Mail ---------------- */
-const TEILE = [["uebersicht", "Übersicht (Ziel, Zeitraum, Mitreisende)"], ["check", "Checkliste"], ["pack", "Packliste"], ["kosten", "Kosten & Abrechnung"], ["buchungen", "Unterkünfte, Buchungen & Links"], ["route", "Route (GPX-Datei extra)"]];
+const TEILE = [["uebersicht", "Übersicht (Ziel, Zeitraum, Mitreisende)"], ["check", "Checkliste"], ["pack", "Packliste"], ["kosten", "Kosten & Abrechnung"], ["buchungen", "Unterkünfte, Buchungen & Links"], ["route", "Route (GPX-Datei extra)"], ["belege", "Belege (Fotos als Anhang)"]];
 window.uExport = id => {
   const u = U().find(x => x.id === id), ph = phase(u);
   const vor = ph === "vor" ? ["uebersicht", "check", "pack", "buchungen", "route"] : ["kosten"];
@@ -720,6 +726,8 @@ async function dateienBauen(u, teile){
   if (!r.ok) throw new Error("PDF konnte nicht erstellt werden");
   const name = `Urlaub ${u.ziel} ${u.von.slice(0, 4)}`.replace(/[^\wäöüÄÖÜß .-]/g, "").trim();
   const files = [new File([await r.blob()], name + ".pdf", {type: "application/pdf"})];
+  if (teile.includes("belege")) { const ids = [...(u.kosten || []), ...(u.buchungen || [])].map(k => k.beleg).filter(Boolean);
+    for (const [i, bid] of ids.entries()) { const r2 = await fetch(`/api/beleg?id=${encodeURIComponent(bid)}`); if (r2.ok) files.push(new File([await r2.blob()], `Beleg ${i + 1} ${bid}`, {type: r2.headers.get("Content-Type") || "image/jpeg"})); } }
   if (teile.includes("route") && INFO.routen[u.id]) { const g = await fetch(`/api/urlaub/gpx?id=${u.id}`); if (g.ok) files.push(new File([await g.blob()], INFO.routen[u.id].name.replace(/[^\w .-]/g, "") || "route.gpx", {type: "application/gpx+xml"})); }
   return files;
 }
@@ -811,6 +819,168 @@ $("#uqForm").addEventListener("submit", ev => { ev.preventDefault(); const f = $
 $("#uxForm").addEventListener("submit", exportAusfuehren);
 $("#uNeuBtn").addEventListener("click", window.uNeu);
 $("#uCfgBtn").addEventListener("click", window.uEinst);
+
+/* =====================================================================
+   Belege & Tanken (ab V2.0)
+   Foto → Texterkennung im Browser (Tesseract.js) → prüfen → speichern.
+   Tankungen liegen gemeinsam in STATE.tankungen (pro Motorrad), Urlaubs-Ausgaben in u.kosten.
+   ===================================================================== */
+const BELEG_ART = {tanken: "⛽ Tanken", unterkunft: "🏨 Unterkunft", faehre: "⛴️ Fähre", maut: "🛣️ Maut", essen: "🍽️ Essen", einkauf: "🛒 Einkauf für alle",
+  parken: "🅿️ Parken", eintritt: "🎟️ Eintritt", vignette: "🏷️ Vignette", reparatur: "🔧 Reparatur", sonst: "📌 Sonstiges"};
+const T = () => (STATE.tankungen ||= []);
+
+// Verbrauch je Motorrad aus Volltankungen: Liter seit der letzten Volltankung ÷ gefahrene km
+function verbrauchVon(bike){
+  const t = T().filter(x => x.motorrad === bike && +x.km > 0).sort((a, b) => a.km - b.km);
+  let letzteVoll = null, liter = 0; const werte = [];
+  t.forEach(x => {
+    if (letzteVoll !== null) liter += +x.liter || 0;
+    if (x.voll) { if (letzteVoll !== null && x.km > letzteVoll.km && liter > 0) werte.push({l100: liter / (x.km - letzteVoll.km) * 100}); letzteVoll = x; liter = 0; }
+  });
+  const letzte = werte.slice(-5);
+  return {schnitt: letzte.length ? letzte.reduce((a, w) => a + w.l100, 0) / letzte.length : null, anzahl: werte.length,
+          km: t.length ? t[t.length - 1].km : null, zuletzt: t.length ? t[t.length - 1].datum : null};
+}
+window.tankInfo = bike => {
+  const v = verbrauchVon(bike);
+  if (!v.km && !v.schnitt) return "";
+  return `<div class="small muted" style="margin:2px 0 4px">⛽ ${v.schnitt ? `${fmtL(v.schnitt)} l/100 km (aus ${v.anzahl} Tankung${v.anzahl === 1 ? "" : "en"})` : "Verbrauch nach der 2. Volltankung"}${v.km ? ` · ${Math.round(v.km).toLocaleString("de-DE")} km` : ""}</div>`;
+};
+
+/* --- Texterkennung --- */
+let tessLaden = null;
+function tesseract(){
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  return tessLaden ||= new Promise((ok, fail) => { const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+    s.onload = () => ok(window.Tesseract); s.onerror = () => fail(new Error("Texterkennung nicht ladbar")); document.head.appendChild(s); });
+}
+const zahl = s => parseFloat(String(s).replace(/\s/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."));
+function belegAuswerten(text){
+  const t = text.replace(/\r/g, ""), r = {};
+  // Betrag: bevorzugt Zeilen mit Summe/Gesamt/Total/Zu zahlen, sonst größter €-Betrag
+  const zeilen = t.split("\n");
+  const betragAus = z => [...z.matchAll(/(\d{1,4}(?:[.\s]\d{3})*[,.]\d{2})(?!\d)/g)].map(m => zahl(m[1])).filter(x => x > 0 && x < 10000);
+  for (const z of zeilen) if (/summe|gesamt|total|zu zahlen|betrag|bar|ec-?karte|kartenzahlung/i.test(z)) { const b = betragAus(z); if (b.length) { r.betrag = Math.max(...b); break; } }
+  if (!r.betrag) { const alle = zeilen.filter(z => /€|eur/i.test(z)).flatMap(betragAus); if (alle.length) r.betrag = Math.max(...alle); }
+  const l = /(\d{1,3}[,.]\d{1,3})\s*(?:l\b|ltr|liter)/i.exec(t) || /(?:menge|liter|ltr)\D{0,12}(\d{1,3}[,.]\d{1,3})/i.exec(t);
+  if (l) r.liter = zahl(l[1]);
+  const d = /(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{2,4})/.exec(t);
+  if (d) { const y = d[3].length === 2 ? "20" + d[3] : d[3]; if (+d[2] <= 12 && +d[1] <= 31) r.datum = `${y}-${pad(+d[2])}-${pad(+d[1])}`; }
+  if (/super|diesel|e10|e5|benzin|kraftstoff|zapfs|liter/i.test(t)) r.art = "tanken";
+  else if (/camping|hotel|übernacht|nacht|pension|hostel/i.test(t)) r.art = "unterkunft";
+  else if (/ferry|fähre|ferries|traghetto|ferri/i.test(t)) r.art = "faehre";
+  else if (/maut|péage|peage|peaje|portagem|toll|pedaggio/i.test(t)) r.art = "maut";
+  else if (/parking|parken|parkhaus|stationnement/i.test(t)) r.art = "parken";
+  return r;
+}
+async function verkleinern(file){
+  const img = await createImageBitmap(file).catch(() => null);
+  if (!img) return await new Promise(ok => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.readAsDataURL(file); });
+  const max = 1600, f = Math.min(1, max / Math.max(img.width, img.height));
+  const c = document.createElement("canvas"); c.width = Math.round(img.width * f); c.height = Math.round(img.height * f);
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.82);
+}
+
+/* --- Dialog --- */
+let bgBild = null, bgVorgabe = {};
+window.belegNeu = (vorgabe = {}) => {
+  bgBild = null; bgVorgabe = vorgabe;
+  const f = $("#bgForm");
+  f.reset();
+  const aktiv = U().filter(u => phase(u) === "im")[0] || (vorgabe.urlaub && U().find(u => u.id === vorgabe.urlaub));
+  f.urlaub.innerHTML = `<option value="">– kein Urlaub –</option>` + U().filter(u => !imArchiv(u)).map(u => `<option value="${u.id}" ${aktiv && aktiv.id === u.id ? "selected" : ""}>${flagge(u.cc)} ${esc(u.ziel)}</option>`).join("");
+  if (vorgabe.urlaub === null) f.urlaub.value = "";
+  f.art.value = vorgabe.art || "sonst"; f.datum.value = heute(); f.voll.checked = true;
+  f.motorrad.innerHTML = (CFG.motorraeder || []).map(b => `<option>${esc(b.name)}</option>`).join("");
+  const u = U().find(x => x.id === f.urlaub.value);
+  f.motorrad.value = vorgabe.motorrad || (u && u.motorrad) || (CFG.motorraeder || [])[0]?.name || "";
+  $("#bgVorschau").innerHTML = ""; $("#bgOcr").textContent = "";
+  bgUmschalten(); $("#bgDlg").showModal();
+};
+function bgUmschalten(){
+  const f = $("#bgForm"), art = f.art.value, u = U().find(x => x.id === f.urlaub.value);
+  $("#bgTank").hidden = art !== "tanken";
+  $("#bgSammel").hidden = !(art === "tanken" && f.sammel.checked);
+  $("#bgLand").hidden = art !== "maut";
+  $("#bgTeilen").hidden = !u || !(u.mitreisende || []).length;
+  if (u) {
+    const pers = leute(u);
+    f.zahler.innerHTML = pers.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
+    $("#bgFuer").innerHTML = pers.map(p => `<label class="u-chk"><input type="checkbox" value="${p.id}" ${art === "tanken" && !f.sammel.checked && p.id !== "ich" ? "" : "checked"}> ${esc(p.name)}</label>`).join(" ");
+    f.land.innerHTML = ["DE", ...laenderVon(u)].map(cc => `<option value="${cc}">${flagge(cc)} ${esc(INFO.laender?.[cc]?.name || cc)}</option>`).join("");
+  }
+  $("#bgUrlaubHint").textContent = u ? (art === "tanken" ? "Kommt in den Tank-Verlauf des Motorrads und als Ausgabe in den Urlaub." : art === "unterkunft" || art === "faehre" ? "Kommt als „gebucht“ unter Route & Unterkünfte und damit in die Kosten." : "Kommt als Ausgabe in die Kosten des Urlaubs.")
+    : (art === "tanken" ? "Kommt in den Tank-Verlauf des Motorrads (Verbrauch, km-Stand)." : "Ohne Urlaub wird nur der Beleg gespeichert – wähl am besten einen Urlaub aus.");
+}
+async function bgFoto(ev){
+  const file = ev.target.files[0]; if (!file) return;
+  bgBild = await verkleinern(file);
+  $("#bgVorschau").innerHTML = `<img src="${bgBild}" alt="Beleg" style="max-width:100%;max-height:220px;border-radius:10px;display:block;margin:6px 0">`;
+  const out = $("#bgOcr"); out.textContent = "🔍 Texterkennung läuft … (beim ersten Mal etwas länger)";
+  try {
+    const Tess = await tesseract();
+    const {data} = await Tess.recognize(bgBild, "deu+eng");
+    const r = belegAuswerten(data.text || ""), f = $("#bgForm");
+    if (r.betrag) f.betrag.value = r.betrag.toFixed(2);
+    if (r.liter) f.liter.value = String(r.liter).replace(".", ",");
+    if (r.datum) f.datum.value = r.datum;
+    if (r.art && !bgVorgabe.art) { f.art.value = r.art; bgUmschalten(); }
+    out.textContent = r.betrag ? `Erkannt: ${eur(r.betrag)}${r.liter ? `, ${fmtL(r.liter)} l` : ""}${r.datum ? `, ${datumJ(r.datum)}` : ""} – bitte kurz prüfen.` : "Kein Betrag erkannt – bitte von Hand eintragen.";
+  } catch(e){ out.textContent = "Texterkennung nicht möglich – bitte von Hand eintragen. (" + e.message + ")"; }
+}
+async function bgSpeichern(ev){
+  ev.preventDefault();
+  const f = $("#bgForm"), art = f.art.value, betrag = zahl(f.betrag.value) || 0, uId = f.urlaub.value, u = U().find(x => x.id === uId);
+  if (!betrag && art !== "tanken") return toast("Bitte einen Betrag eintragen");
+  let beleg = "";
+  if (bgBild && !DEMO) { try { beleg = (await api("/api/beleg", {bild: bgBild})).id; } catch(e){ return toast("Foto nicht gespeichert: " + e.message); } }
+  const text = f.text.value.trim() || BELEG_ART[art].replace(/^\S+ /, "");
+  const fuer = u ? [...$("#bgFuer").querySelectorAll("input:checked")].map(i => i.value) : ["ich"];
+  const zahler = u && (u.mitreisende || []).length ? f.zahler.value : "ich";
+  const id = uid();
+  save(s => {
+    const x = (s.urlaube || []).find(q => q.id === uId);
+    if (art === "tanken") {
+      const meine = f.sammel.checked ? zahl(f.meine_liter.value) : zahl(f.liter.value);
+      (s.tankungen ||= []).push({id, motorrad: f.motorrad.value, datum: f.datum.value, liter: meine || 0, km: zahl(f.km.value) || 0, voll: f.voll.checked,
+        betrag, beleg, urlaub: uId || null, sammel: f.sammel.checked});
+      if (x && betrag) (x.kosten ||= []).push({id: "t-" + id, text: `⛽ ${f.sammel.checked ? "Sammeltankung" : "Tanken"}${text !== "Tanken" ? " – " + text : ""}`, betrag, status: "bezahlt", zahler, fuer: f.sammel.checked ? fuer : (fuer.length ? fuer : ["ich"]), beleg, art, datum: f.datum.value});
+    } else if (x && (art === "unterkunft" || art === "faehre")) {
+      (x.buchungen ||= []).push({id, art: art === "faehre" ? "faehre" : (/camp|zelt/i.test(text) ? "zelt" : "hotel"), name: text, von: f.datum.value, zeit: art === "faehre" ? f.datum.value + "T12:00" : "",
+        preis: betrag, gebucht: true, zahler, fuer, beleg});
+    } else if (x) {
+      (x.kosten ||= []).push({id, text: `${BELEG_ART[art].split(" ")[0]} ${text}`, betrag, status: "bezahlt", zahler, fuer: fuer.length ? fuer : ["ich"], beleg, art, datum: f.datum.value, land: art === "maut" ? f.land.value : undefined});
+    } else {
+      (s.belege_ohne ||= []).push({id, art, text, betrag, datum: f.datum.value, beleg});
+    }
+  });
+  $("#bgDlg").close();
+  toast(art === "tanken" ? "Tankung gespeichert" : u ? "Ausgabe gespeichert" : "Beleg gespeichert");
+}
+window.belegZeigen = bid => window.open(DEMO ? "#" : `/api/beleg?id=${encodeURIComponent(bid)}`, "_blank", "noopener");
+
+document.body.insertAdjacentHTML("beforeend", `
+<dialog id="bgDlg"><form method="dialog" id="bgForm"><div class="dlg"><h3>📷 Beleg / Ausgabe</h3>
+  <label class="u-upload" style="margin:0">📷 Beleg fotografieren oder Bild wählen<input type="file" name="foto" accept="image/*" capture="environment" hidden></label>
+  <div id="bgVorschau"></div><div class="hint" id="bgOcr"></div>
+  <div class="two"><div><label>Art</label><select name="art">${Object.entries(BELEG_ART).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></div>
+    <div><label>Betrag (€)</label><input name="betrag" inputmode="decimal" placeholder="0,00"></div></div>
+  <div class="two"><div><label>Datum</label><input type="date" name="datum"></div><div><label>Wofür / wo (optional)</label><input name="text" placeholder="z. B. Camping Bordeaux"></div></div>
+  <label>Urlaub</label><select name="urlaub"></select><div class="hint" id="bgUrlaubHint"></div>
+  <div id="bgTank"><fieldset><legend>⛽ Tanken</legend>
+    <div class="three"><div><label>Motorrad</label><select name="motorrad"></select></div><div><label>Liter</label><input name="liter" inputmode="decimal"></div><div><label>Kilometerstand</label><input name="km" inputmode="numeric"></div></div>
+    <label class="u-chk"><input type="checkbox" name="voll"> vollgetankt (nötig für den Verbrauch)</label>
+    <label class="u-chk"><input type="checkbox" name="sammel"> Sammeltankung – mehrere an einer Zapfsäule, einer zahlt</label>
+    <div id="bgSammel" hidden><label>Meine Liter (Zapfsäule kurz abfotografieren und abtippen)</label><input name="meine_liter" inputmode="decimal">
+      <div class="hint">Deine Liter zählen für deinen Verbrauch, der Betrag oben ist der Gesamtbeleg und wird unten aufgeteilt.</div></div></fieldset></div>
+  <div id="bgLand" hidden><label>Land (für die Maut-Summe je Land)</label><select name="land"></select></div>
+  <div id="bgTeilen"><div class="two"><div><label>Bezahlt von</label><select name="zahler"></select></div><div><label>Für</label><div id="bgFuer"></div></div></div></div>
+</div><div class="foot"><button type="button" class="btn ghost" onclick="this.closest('dialog').close()">Abbrechen</button><button class="btn">Speichern</button></div></form></dialog>`);
+$("#bgForm").foto.addEventListener("change", bgFoto);
+["art", "urlaub", "sammel"].forEach(n => $("#bgForm")[n].addEventListener("change", bgUmschalten));
+$("#bgForm").addEventListener("submit", bgSpeichern);
+
 
 /* ---------------- Einhängen ---------------- */
 const _renderTodos = renderTodos;

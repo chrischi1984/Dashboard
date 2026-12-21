@@ -33,7 +33,7 @@ PORT = int(os.environ.get("PORT", "8090"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 VORRAT_URL = os.environ.get("VORRAT_URL", "http://127.0.0.1:8080")
 BLUTDRUCK_URL = os.environ.get("BLUTDRUCK_URL", "http://127.0.0.1:8000")
-VERSION = "V1.9"
+VERSION = "V2.0"
 UA = "Dashboard-Homeserver/1.0 (privat)"
 
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
@@ -847,6 +847,28 @@ def check_urlaub_push(jetzt=None):
     return n
 
 
+
+
+# ---------------------------------------------------------------- Belege (Fotos) – ab V2.0
+BELEG_DIR = os.path.join(DATA_DIR, "belege")
+
+
+def beleg_speichern(data_url):
+    m = re.match(r"data:image/(jpeg|png|webp);base64,(.+)$", data_url or "", re.S)
+    if not m:
+        raise ValueError("Kein Bild erhalten")
+    raw = base64.b64decode(m.group(2))
+    if len(raw) > 8 * 1024 * 1024:
+        raise ValueError("Bild zu groß (max. 8 MB)")
+    if not (raw[:3] == b"\xff\xd8\xff" or raw[:8] == b"\x89PNG\r\n\x1a\n" or raw[8:12] == b"WEBP"):
+        raise ValueError("Unbekanntes Bildformat")
+    endung = {"jpeg": "jpg", "png": "png", "webp": "webp"}[m.group(1)]
+    bid = dt.datetime.now().strftime("%Y%m%d-%H%M%S-") + hashlib.sha1(raw).hexdigest()[:8]
+    os.makedirs(BELEG_DIR, exist_ok=True)
+    with open(os.path.join(BELEG_DIR, f"{bid}.{endung}"), "wb") as f:
+        f.write(raw)
+    return {"id": f"{bid}.{endung}"}
+
 # ---------------------------------------------------------------- Erinnerungen an To-dos und Teile (Push)
 def check_erinnerungen(jetzt=None):
     """Schickt fällige Erinnerungen (je To-do/Teil beliebig viele) einmalig als Push-Mitteilung."""
@@ -1001,19 +1023,57 @@ def fetch_fuel(cfg):
     return {"eingerichtet": True, "sorte": sorte, "tankstellen": fav + rest}
 
 
+_FX = {}
+
+
+def eur_kurs(waehrung):
+    """Umrechnungsfaktor Fremdwährung -> EUR (Yahoo, 1 h Cache). GBp/ZAc = Pence/Cent."""
+    teiler = 1
+    if waehrung in ("GBp", "GBX", "ZAc", "ILA"):
+        teiler, waehrung = 100, {"GBp": "GBP", "GBX": "GBP", "ZAc": "ZAR", "ILA": "ILS"}[waehrung]
+    w = waehrung.upper()
+    if w == "EUR":
+        return 1 / teiler
+    hit = _FX.get(w)
+    if not hit or time.time() - hit[1] > 3600:
+        d = http_get_json("https://query1.finance.yahoo.com/v8/finance/chart/"
+                          + urllib.parse.quote(w + "EUR=X") + "?range=1d&interval=1d")
+        hit = (d["chart"]["result"][0]["meta"]["regularMarketPrice"], time.time())
+        _FX[w] = hit
+    return hit[0] / teiler
+
+
 def fetch_stocks(cfg):
     out = []
     for a in cfg.get("aktien", []):
+        name = a.get("name") or a["symbol"]
         try:
             d = http_get_json("https://query1.finance.yahoo.com/v8/finance/chart/"
                               + urllib.parse.quote(a["symbol"]) + "?range=1d&interval=1d")
-            m = d["chart"]["result"][0]["meta"]
+            res = (d.get("chart") or {}).get("result")
+            if not res:
+                fe = ((d.get("chart") or {}).get("error") or {}).get("description")
+                raise ValueError(fe or "Kürzel bei Yahoo unbekannt")
+            m = res[0]["meta"]
             kurs, vortag = m.get("regularMarketPrice"), m.get("chartPreviousClose") or m.get("previousClose")
-            out.append({"name": a.get("name") or a["symbol"], "symbol": a["symbol"], "kurs": kurs,
-                        "waehrung": m.get("currency", "EUR"),
-                        "prozent": round((kurs - vortag) / vortag * 100, 2) if kurs and vortag else None})
+            if kurs is None:
+                raise ValueError("kein aktueller Kurs")
+            orig = m.get("currency") or "EUR"
+            eintrag = {"name": name, "symbol": a["symbol"],
+                       "prozent": round((kurs - vortag) / vortag * 100, 2) if kurs and vortag else None}
+            try:
+                f = eur_kurs(orig)
+                eintrag.update(kurs=kurs * f, waehrung="EUR")
+                if orig.upper() != "EUR":
+                    eintrag.update(orig_kurs=kurs, orig_waehrung=orig)
+            except Exception:
+                eintrag.update(kurs=kurs, waehrung=orig)
+            out.append(eintrag)
+        except urllib.error.HTTPError as e:
+            out.append({"name": name, "symbol": a["symbol"],
+                        "fehler": "Kürzel bei Yahoo unbekannt" if e.code == 404 else f"Yahoo antwortet {e.code}"})
         except Exception as e:
-            out.append({"name": a.get("name") or a["symbol"], "symbol": a["symbol"], "fehler": str(e)})
+            out.append({"name": name, "symbol": a["symbol"], "fehler": str(e)[:80]})
     return {"aktien": out}
 
 
@@ -1196,7 +1256,10 @@ def widget_data(cfg):
     except Exception:
         pass
     st = load_json(STATE_FILE, empty_state())
-    offen = [t for t in st.get("todos", []) if not t.get("done")]
+    jetzt_s = jetzt.strftime("%Y-%m-%dT%H:%M")
+    # wie im Dashboard: To-dos erst ab der ersten Erinnerung, ohne Erinnerung sofort
+    offen = [t for t in st.get("todos", []) if not t.get("done")
+             and min([e.get("zeit", "") for e in t.get("erinnerungen") or []] or [""]) <= jetzt_s]
     vor = [t["titel"] for t in offen if t.get("prio") != "niedrig"]
     return {"version": VERSION, "stand": jetzt.strftime("%H:%M"), "tuev": tuev, "termine": termine,
             "bis": ende, "naechste_woche": tage_bis_so == 0,
@@ -1301,6 +1364,13 @@ class Handler(BaseHTTPRequestHandler):
                     routen = load_json(ROUTEN_FILE, {})
                 return self.send(200, {"routen": routen, "sprit_de": spritpreis_de(cfg),
                                        "laender": LAENDER, "laender_stand": LAENDER_STAND, "laender_quelle": LAENDER_QUELLE})
+            if u.path == "/api/beleg":
+                bid = (qs.get("id") or [""])[0]
+                fp = os.path.join(BELEG_DIR, bid)
+                if not re.fullmatch(r"[\w-]{10,60}\.(jpg|png|webp)", bid) or not os.path.isfile(fp):
+                    return self.send(404, {"fehler": "Beleg nicht gefunden"})
+                with open(fp, "rb") as f:
+                    return self.send(200, f.read(), {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}[bid.rsplit(".", 1)[1]])
             if u.path == "/api/urlaub/gpx":
                 uid = (qs.get("id") or [""])[0]
                 fp = os.path.join(GPX_DIR, uid + ".gpx")
@@ -1325,7 +1395,7 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/sprit":
                 return self.send(200, cached("sprit", 600, lambda: fetch_fuel(cfg), force))
             if u.path == "/api/aktien":
-                return self.send(200, cached("aktien", 600, lambda: fetch_stocks(cfg), force))
+                return self.send(200, cached("aktien", 55, lambda: fetch_stocks(cfg), force))
             if u.path == "/api/vorrat":
                 return self.send(200, cached("vorrat", 120, fetch_vorrat, force))
             if u.path == "/api/blutdruck":
@@ -1358,6 +1428,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {"geraete": len(subs)})
             if u.path == "/api/push/test":
                 return self.send(200, {"gesendet": send_push("Dashboard", "Test: Push-Mitteilungen funktionieren.", "test")})
+            if u.path == "/api/beleg":
+                return self.send(200, beleg_speichern(data.get("bild")))
+            if u.path == "/api/beleg-loeschen":
+                bid = data.get("id") or ""
+                if re.fullmatch(r"[\w-]{10,60}\.(jpg|png|webp)", bid):
+                    try:
+                        os.remove(os.path.join(BELEG_DIR, bid))
+                    except OSError:
+                        pass
+                return self.send(200, {"ok": True})
             if u.path == "/api/urlaub/gpx":
                 return self.send(200, gpx_speichern(data.get("id"), data.get("name"), data.get("text") or ""))
             if u.path == "/api/urlaub/gpx-loeschen":

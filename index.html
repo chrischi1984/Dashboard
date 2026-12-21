@@ -89,6 +89,8 @@ a{color:var(--accent)}
 .s-gut{background:#4ade80}.s-ok{background:#facc15}.s-bad{background:#f87171}.s-dark{background:#94a3b8}
 .moto-days{display:grid;gap:6px;margin-top:10px}
 .bikes{display:grid;gap:8px;margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.fzwahl{display:flex;flex-wrap:wrap;gap:2px 12px}.fzwahl .u-chk{display:inline-flex;align-items:center;gap:4px;font-size:.92em}.fzwahl input{margin:0}
+.bikes-h{font-size:.72em;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);font-weight:600;margin-bottom:-2px}
 .bike{background:var(--tile2);border-radius:10px;padding:8px 10px}
 .bike .top{display:flex;align-items:center;gap:8px;font-weight:700}
 .bike .tuev{margin-left:auto;font-size:.85em;font-weight:600;border-radius:999px;padding:2px 9px;background:#fff;color:var(--mute)}
@@ -116,6 +118,8 @@ a{color:var(--accent)}
 .todo .row{display:flex;align-items:center;gap:8px;padding:7px 8px}
 .todo .ttl{flex:1;cursor:pointer;word-break:break-word}
 .todo.done .ttl{text-decoration:line-through;color:var(--mute)}
+.todo .row:has(.editf),.part:has(.editf){flex-wrap:wrap}.todo .row .editf,.part .editf{flex:1 1 calc(100% - 40px);display:flex;gap:6px;min-width:0;margin:0}.editf input{flex:1 1 auto;width:auto;min-width:0}.editf .btn{padding:4px 10px}
+@media (max-width:600px){.todo .row{flex-wrap:wrap;row-gap:2px}.todo .ttl,.todo .row .editf{flex:1 1 calc(100% - 40px);min-width:0}.todo .row .badge{margin-left:32px}.todo .row .badge+.ibtn,.todo .row .ttl+.ibtn,.todo .row .editf+.ibtn{margin-left:auto}}
 .badge{background:#fff;border-radius:999px;padding:1px 8px;font-size:.78em;font-weight:600;color:var(--mute);white-space:nowrap}
 .badge.open{background:#fde68a;color:#6b4500}
 .ibtn{background:transparent;border:0;padding:3px 5px;border-radius:6px;color:var(--mute);font-size:1em;line-height:1}
@@ -211,6 +215,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .u-weitere{margin-top:10px}.u-row{display:flex;width:100%;align-items:center;gap:10px;background:var(--tile2);border:0;border-radius:12px;padding:8px 12px;margin-top:6px;text-align:left;color:var(--ink);font:inherit}.u-row b{flex:1}
 .u-pm{display:flex;gap:4px;align-items:center;flex-wrap:wrap;padding:3px 0;border-bottom:1px dashed var(--line)}.u-pm input,.u-pm select{width:auto;padding:3px 6px;font-size:.88em}
 .btn.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent)}
+.dlg .u-chk{display:inline-flex;margin:4px 10px 4px 0;font-size:.9em;color:var(--ink)}.dlg .u-chk input{width:auto;margin:0}.dlg .u-upload{color:#fff;font-size:.95em;margin:0}
 @media (max-width:600px){.u-tabs button{font-size:.75em;padding:6px 6px}}
 /* Dialog */
 dialog{border:0;border-radius:16px;padding:0;width:min(640px,94vw);max-height:90vh;color:var(--ink);background:var(--tile)}
@@ -252,8 +257,8 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
   <section class="tile" id="t-wetter"><h2>Wetter <span class="r small" id="wetterStand"></span></h2><div id="wetter"><span class="muted">Lade …</span></div></section>
   <section class="tile" id="t-moto"><h2>🏍️ Motorrad-Check</h2><div id="moto"><span class="muted">Lade …</span></div></section>
   <section class="tile" id="t-woche"><h2>Termine – nächste 7 Tage <span class="r"><button class="btn" id="terminNeu" style="padding:3px 10px;margin-right:10px">+ Termin</button><button class="link small" id="kalNeu">jetzt abgleichen</button></span></h2><div id="woche"><span class="muted">Lade …</span></div></section>
-  <section class="tile" id="t-todos"><h2>To-dos</h2><div id="todos"></div>
-    <div class="hint" style="margin-top:6px">Teile für ein Projekt trägst du direkt beim To-do ein (🔩). Für ein Teil ohne Projekt rechts „🛒 Teil ohne Projekt“ wählen.</div>
+  <section class="tile" id="t-todos"><h2>To-dos <label class="r small" style="display:flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" id="zeigeErledigt" style="margin:0"> Erledigte anzeigen</label></h2><div id="todos"></div>
+    <div class="hint" style="margin-top:6px">Teile für ein Projekt trägst du direkt beim To-do ein (▾ aufklappen). Für ein Teil ohne Projekt rechts „🛒 Teil ohne Projekt“ wählen.</div>
     <form class="add" id="todoForm"><input id="todoIn" placeholder="Neues To-do oder Teil zum Kaufen …" autocomplete="off"><select id="todoPrio"><option value="hoch">vorrangig</option><option value="niedrig">nachrangig</option><option value="teil">🛒 Teil ohne Projekt</option></select><button class="btn">+</button></form>
   </section>
   <section class="tile" id="t-musik"><h2>Musik</h2>
@@ -282,7 +287,7 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
 
 <dialog id="cfgDlg"><form method="dialog" id="cfgForm">
   <div class="dlg">
-    <h3>Einstellungen <span class="small muted" id="cfgVer"></span></h3>
+    <h3>Einstellungen <button type="button" class="link small" id="cfgVer" title="Versionsverlauf anzeigen" style="margin-left:6px"></button></h3>
     <fieldset><legend>Ort fürs Wetter</legend>
       <div class="three"><div><label>Name</label><input name="ort"></div><div><label>Breitengrad</label><input name="lat" inputmode="decimal"></div><div><label>Längengrad</label><input name="lon" inputmode="decimal"></div></div>
     </fieldset>
@@ -327,6 +332,10 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
     </fieldset>
   </div>
   <div class="foot"><button class="btn sec2" value="cancel" formnovalidate>Abbrechen</button><button class="btn" id="cfgSave" value="save">Speichern</button></div>
+</form></dialog>
+<dialog id="verDlg"><form method="dialog">
+  <div class="dlg"><h3>📜 Versionsverlauf</h3><div id="verListe" style="max-height:65vh;overflow:auto"></div></div>
+  <div class="foot"><button class="btn">Schließen</button></div>
 </form></dialog>
 <dialog id="terminDlg"><form method="dialog" id="terminForm">
   <div class="dlg"><h3>Neuer Termin</h3>
@@ -529,12 +538,12 @@ function tuevInfo(s){
 function bikesHtml(){
   const bikes = CFG.motorraeder || []; if (!bikes.length) return "";
   const evs = window.TERMINE || [];
-  return `<div class="bikes">` + bikes.map((b,bi) => {
+  return `<div class="bikes"><div class="bikes-h">Fahrzeuge</div>` + bikes.map((b,bi) => {
     const tv = tuevInfo(b.tuev);
-    const todos = STATE.todos.filter(t => t.motorrad === b.name && !t.done);
+    const todos = STATE.todos.filter(t => fzVon(t).includes(b.name) && !t.done);
     const nm = b.name.toLowerCase(), first = nm.split(/\s+/)[0];
     const now = new Date(); const termine = evs.filter(e => { const t = e.titel.toLowerCase(); return parseLocal(e.ende) >= now && (t.includes(nm) || (first.length > 2 && t.includes(first))); }).slice(0, 3);
-    return `<div class="bike"><div class="top">🏍️ ${esc(b.name)}<span class="tuev ${tv.c}">${tv.t}</span></div>
+    return `<div class="bike"><div class="top">🏍️ ${esc(b.name)}<button class="link small" style="margin-left:8px" onclick="belegNeu({art:'tanken',motorrad:'${esc(b.name)}'})" title="Tankbeleg erfassen">⛽ Tanken</button><span class="tuev ${tv.c}">${tv.t}</span></div>${window.tankInfo ? tankInfo(b.name) : ""}
       ${termine.map(e => { const d = parseLocal(e.start); return `<div class="it">📅<span>${esc(e.titel)}</span><span class="small muted" style="flex:0 0 auto;white-space:nowrap">${TAGE[d.getDay()]} ${d.getDate()}.${(d-new Date())>7*864e5 ? (d.getMonth()+1)+"."+(d.getFullYear()!==new Date().getFullYear()?String(d.getFullYear()).slice(2):"") : ""}${e.ganztags?"":" "+hm(d)}</span></div>`; }).join("")}
       ${todos.map(t => `<div class="it"><input type="checkbox" onchange="toggleTodo('${t.id}')"><span>${esc(t.titel)}</span>${partsOf(t.id).some(p=>!p.done)?'<span class="badge open" style="flex:0">Teile fehlen</span>':""}</div>`).join("")}
       ${!todos.length && !termine.length ? '<div class="empty">Nichts offen.</div>' : ""}
@@ -542,7 +551,7 @@ function bikesHtml(){
   }).join("") + `</div>`;
 }
 window.addBikeTodo = (ev, bi) => { ev.preventDefault(); const inp = ev.target.querySelector("input"), v = inp.value.trim(); if (!v) return; const b = CFG.motorraeder[bi].name;
-  save(s => s.todos.push({id:uid(), titel:v, prio:"hoch", done:false, motorrad:b, erstellt:new Date().toISOString()})); };
+  save(s => s.todos.push({id:uid(), titel:v, prio:"hoch", done:false, fahrzeuge:[b], erstellt:new Date().toISOString()})); };
 
 /* ---------------- Warnungen ---------------- */
 async function loadWarnings(force){
@@ -599,7 +608,7 @@ async function loadCalendar(force){
 }
 
 /* ---------------- To-dos & Teile ---------------- */
-async function loadState(){ try { const s = await api("/api/state"); if (s.rev !== STATE.rev){ STATE = s; renderTodos(); } } catch(e){} }
+async function loadState(){ try { const s = await api("/api/state"); if (s.rev !== STATE.rev){ STATE = s; if (!bearb) renderTodos(); } } catch(e){} }
 async function save(mut){
   const draft = JSON.parse(JSON.stringify(STATE)); mut(draft);
   try { STATE = await api("/api/state", draft); }
@@ -612,11 +621,22 @@ async function save(mut){
 function partsOf(id){ return STATE.teile.filter(p => p.todo === id); }
 function amazon(name){ return `https://www.amazon.de/s?k=${encodeURIComponent(name)}`; }
 function partRow(p){
-  return `<div class="part ${p.done?"done":""}"><input type="checkbox" ${p.done?"checked":""} onchange="togglePart('${p.id}')" title="gekauft"><span>${esc(p.name)}</span>
-    <a class="amz" href="${amazon(p.name)}" target="_blank" rel="noopener" title="Bei Amazon suchen">amazon</a>${erBtn("p",p)}<button class="ibtn" onclick="delPart('${p.id}')" title="Löschen">✕</button></div>${erBlock("p",p)}`;
+  return `<div class="part ${p.done?"done":""}"><input type="checkbox" ${p.done?"checked":""} onchange="togglePart('${p.id}')" title="gekauft">${bearb==="p:"+p.id ? editFeld("p",p,p.name) : `<span>${esc(p.name)}</span>`}
+    <a class="amz" href="${amazon(p.name)}" target="_blank" rel="noopener" title="Bei Amazon suchen">amazon</a>${editBtn("p",p)}${erBtn("p",p)}<button class="ibtn" onclick="delPart('${p.id}')" title="Löschen">✕</button></div>${erBlock("p",p)}`;
 }
 /* Erinnerungen (Push) an To-dos und Teilen */
 const erOpen = new Set();
+/* Fahrzeuge eines To-dos: neu als Liste t.fahrzeuge, alte Einträge mit t.motorrad bleiben gültig */
+const fzVon = t => Array.isArray(t.fahrzeuge) ? t.fahrzeuge : (t.motorrad ? [t.motorrad] : []);
+let bearb = null; // "t:<id>" oder "p:<id>" – gerade umbenannt
+const editBtn = (k, it) => `<button class="ibtn" onclick="startEdit('${k}','${it.id}')" title="Ändern">✏️</button>`;
+function editFeld(k, it, text){
+  return `<form class="editf" onsubmit="saveEdit(event,'${k}','${it.id}')"><input value="${esc(text)}" style="flex:1;min-width:0;font-size:16px;padding:4px 8px;border:1px solid var(--line);border-radius:8px" onkeydown="if(event.key==='Escape'){bearb=null;renderTodos()}"><button class="btn" title="Speichern">✓</button></form>`;
+}
+window.startEdit = (k, id) => { bearb = k+":"+id; renderTodos(); const i = document.querySelector("#todos .editf input"); if (i){ i.focus(); i.select(); } };
+window.saveEdit = (ev, k, id) => { ev.preventDefault(); const v = ev.target.querySelector("input").value.trim(); bearb = null;
+  if (!v) { renderTodos(); toast("Leerer Text – nicht geändert"); return; }
+  save(s => { const it = (k === "t" ? s.todos : s.teile).find(x => x.id === id); if (it) { if (k === "t") it.titel = v; else it.name = v; } }); };
 const erListe = it => it.erinnerungen || [];
 function erBtn(k, it){
   const n = erListe(it).filter(e => !e.gesendet).length;
@@ -640,23 +660,32 @@ function todoHtml(t){
   const ps = partsOf(t.id), openN = ps.filter(p=>!p.done).length;
   const isOpen = open.has(t.id);
   return `<div class="todo ${t.done?"done":""}"><div class="row"><input type="checkbox" ${t.done?"checked":""} onchange="toggleTodo('${t.id}')">
-    <span class="ttl" onclick="toggleOpen('${t.id}')">${t.motorrad?`<span title="${esc(t.motorrad)}">🏍️ </span>`:""}${esc(t.titel)}</span>
+    ${bearb==="t:"+t.id ? editFeld("t",t,t.titel) : `<span class="ttl" onclick="toggleOpen('${t.id}')">${fzVon(t).length?`<span title="${esc(fzVon(t).join(", "))}">🏍️${fzVon(t).length>1?`<sup>${fzVon(t).length}</sup>`:""} </span>`:""}${esc(t.titel)}${!t.done && istKuenftig(t) ? `<small class="muted" style="display:block">ab ${erZeit(abZeit(t))}</small>` : ""}</span>`}
     ${ps.length?`<span class="badge ${openN?"open":""}" onclick="toggleOpen('${t.id}')">${openN?openN+" Teil"+(openN>1?"e":"")+" fehlt":"Teile ✓"}</span>`:""}
-    <button class="ibtn" onclick="toggleOpen('${t.id}')" title="Teile">${isOpen?"▴":"🔩"}</button>${erBtn("t",t)}
+    <button class="ibtn" onclick="toggleOpen('${t.id}')" title="${isOpen?"Zuklappen":"Aufklappen: Teile und Fahrzeug"}">${isOpen?"▴":"▾"}</button>${editBtn("t",t)}${erBtn("t",t)}
     <button class="ibtn" onclick="movePrio('${t.id}')" title="${t.prio==="hoch"?"nach nachrangig":"nach vorrangig"}">${t.prio==="hoch"?"↓":"↑"}</button>
     <button class="ibtn" onclick="delTodo('${t.id}')" title="Löschen">✕</button></div>${erBlock("t",t)}
-    ${isOpen?`<div class="parts">${(CFG.motorraeder||[]).length?`<div class="part"><span class="small muted">Motorrad:</span><select onchange="setBike('${t.id}',this.value)" style="border:1px solid var(--line);border-radius:8px;padding:3px 6px;background:#fff"><option value="">–</option>${CFG.motorraeder.map(b=>`<option ${t.motorrad===b.name?"selected":""}>${esc(b.name)}</option>`).join("")}</select></div>`:""}${ps.map(partRow).join("")||'<div class="empty">Noch keine Teile.</div>'}
+    ${isOpen?`<div class="parts">${(CFG.motorraeder||[]).length?`<div class="part"><span class="small muted">Fahrzeuge:</span><span class="fzwahl">${CFG.motorraeder.map(b=>`<label class="u-chk"><input type="checkbox" ${fzVon(t).includes(b.name)?"checked":""} onchange="setBike('${t.id}','${esc(b.name)}',this.checked)"> ${esc(b.name)}</label>`).join("")}</span></div>`:""}${ps.map(partRow).join("")||'<div class="empty">Noch keine Teile.</div>'}
       <form class="add" onsubmit="addPart(event,'${t.id}')"><input placeholder="Teil hinzufügen …" autocomplete="off"><button class="btn">+</button></form></div>`:""}</div>`;
 }
+/* To-dos erst ab der ersten Erinnerung zeigen (wie iPhone-Erinnerungen); ohne Erinnerung sofort */
+let zeigeKuenftig = false;
+const abZeit = t => erListe(t).map(e => e.zeit).sort()[0] || null;
+const jetztLokal = () => { const d = new Date(), p = n => String(n).padStart(2,"0"); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+const istKuenftig = t => { const a = abZeit(t); return !!a && a > jetztLokal(); };
+document.getElementById("zeigeErledigt")?.addEventListener("change", () => renderTodos());
+window.toggleKuenftig = () => { zeigeKuenftig = !zeigeKuenftig; renderTodos(); };
 function renderTodos(){
   if (WX && CFG) renderMoto();
+  const kuenftig = STATE.todos.filter(t => !t.done && istKuenftig(t));
   const sect = (prio, label, color) => {
-    const list = STATE.todos.filter(t => t.prio === prio && !t.done);
+    const list = STATE.todos.filter(t => t.prio === prio && !t.done && (zeigeKuenftig || !istKuenftig(t)));
     return `<div class="sec"><span class="dot" style="background:${color}"></span>${label} <span class="muted small">${list.length}</span></div>` + (list.map(todoHtml).join("") || `<div class="empty">Nichts offen.</div>`);
   };
   const done = STATE.todos.filter(t => t.done);
   $("#todos").innerHTML = sect("hoch","Vorrangig","#dc2626") + sect("niedrig","Nachrangig","#3b82f6")
-    + (done.length?`<details style="margin-top:8px"><summary class="small muted">Erledigt (${done.length})</summary>${done.map(todoHtml).join("")}<button class="link small" onclick="clearDone()">Erledigte löschen</button></details>`:"");
+    + (kuenftig.length ? `<button class="link small" style="margin-top:6px" onclick="toggleKuenftig()">${zeigeKuenftig ? "Zukünftige wieder ausblenden" : `🔜 ${kuenftig.length} zukünftige${kuenftig.length>1?"":"s"} To-do${kuenftig.length>1?"s":""} anzeigen`}</button>` : "")
+    + ($("#zeigeErledigt")?.checked ? `<div class="sec">✔️ Erledigt <span class="muted small">${done.length}</span>${done.length?'<button class="link small" style="margin-left:auto" onclick="clearDone()">Erledigte löschen</button>':""}</div>${done.map(todoHtml).join("") || '<div class="empty">Noch nichts erledigt.</div>'}` : "");
   // Teile ohne Projekt + Einkaufsübersicht (frühere Technik-Einkaufsliste)
   const lose = STATE.teile.filter(p => !STATE.todos.some(t => t.id === p.todo)).sort((a,b)=>a.done-b.done);
   const openAll = STATE.teile.filter(p=>!p.done);
@@ -666,7 +695,9 @@ function renderTodos(){
     openAll.map(p => { const t = STATE.todos.find(x=>x.id===p.todo); return partRow(p).replace('<span>', `<span>${t?`<span class="muted small">${esc(t.titel)}: </span>`:""}`); }).join("")}</details>`;
   $("#todos").insertAdjacentHTML("beforeend", extra);
 }
-window.setBike = (id, b) => save(s => { const t = s.todos.find(x=>x.id===id); if (t){ if (b) t.motorrad = b; else delete t.motorrad; } });
+window.setBike = (id, b, an) => save(s => { const t = s.todos.find(x=>x.id===id); if (!t) return;
+  const l = new Set(fzVon(t)); an ? l.add(b) : l.delete(b);
+  t.fahrzeuge = [...l]; delete t.motorrad; });
 window.toggleOpen = id => { open.has(id)?open.delete(id):open.add(id); renderTodos(); };
 window.toggleTodo = id => save(s => { const t = s.todos.find(x=>x.id===id); if(t) t.done = !t.done; });
 window.movePrio = id => save(s => { const t = s.todos.find(x=>x.id===id); if(t) t.prio = t.prio==="hoch"?"niedrig":"hoch"; });
@@ -679,6 +710,47 @@ $("#todoForm").addEventListener("submit", ev => { ev.preventDefault(); const v =
   if (prio === "teil") save(s => s.teile.push({id:uid(), name:v, todo:null, done:false}));
   else save(s => s.todos.push({id:uid(), titel:v, prio, done:false, erstellt:new Date().toISOString()})); });
 window.clearBought = () => save(s => { s.teile = s.teile.filter(p => p.done ? s.todos.some(t => t.id === p.todo) : true); });
+
+/* ---------------- Versionsverlauf ---------------- */
+const VERLAUF = [
+  ["V2.0", "21.12.2026", [
+    "Belege fotografieren (Tanken, Unterkunft, Fähre, Maut, Essen, Einkauf, Parken, Eintritt, Vignette, Reparatur) – Betrag, Datum und Liter werden ausgelesen",
+    "„⛽ Tanken“ bei jedem Fahrzeug: echter Verbrauch aus Volltankungen, Kilometerstand wird gemerkt; ersetzt die Schätzung in der Sprit-Hochrechnung",
+    "Sammeltankung: eigene Liter für den Verbrauch, Gesamtbetrag wird aufgeteilt; Maut je Land zusammengezählt; Belegfotos auf dem Pi, mit 📎 abrufbar und exportierbar",
+    "Aktien immer in Euro (Originalkurs per Maus-Hinweis), 4 Nachkommastellen bei Cent-Werten, Fehlergrund statt nur „nicht abrufbar“, Aktualisierung jede Minute",
+    "To-dos und Teile umbenennen (✏️)",
+    "To-dos erscheinen erst ab der ersten Erinnerung, ohne Erinnerung sofort; zukünftige einblendbar – auch im iPhone-Widget",
+    "Haken „Erledigte anzeigen“ oben in der To-do-Kachel",
+    "Mehrere Fahrzeuge je To-do; Pfeil ▾ statt Schraube zum Aufklappen; Überschrift „Fahrzeuge“ im Motorrad-Check",
+    "Versionsverlauf per Klick auf die Versionsnummer"]],
+  ["V1.9", "21.12.2026", [
+    "Neue Kachel „Urlaub“: Checkliste mit Vorlagen und Fälligkeiten, Packliste nach Stauraum und Volumen, Kosten mit Aufteilung und „Ausgleich erfolgt“",
+    "Route per GPX mit Karte und Länder-Hinweisen, Unterkünfte und Fähren mit Zeit-Check, Klima und Wettervorhersage am Ziel",
+    "Export als PDF oder per E-Mail-Entwurf, Push-Erinnerungen vor der Abreise",
+    "Neues Layout: To-dos unter den Terminen, Urlaub in der Mitte, am iPhone ganz unten"]],
+  ["V1.8", "20.12.2026", [
+    "Radio neu: läuft über den Pi, zuletzt gehörte Sender unter „Sender ändern“",
+    "Motorrad-Check: Dunkelheit als eigene Anzeige rechts",
+    "iPhone-Widget: Termine nur bis Sonntag, eine Überschrift",
+    "To-do-Eingabe am iPhone breiter"]],
+  ["V1.7", "20.12.2026", [
+    "Erinnerungen per Uhr-Symbol 🕒 an To-dos und Teilen (Push)",
+    "iPhone: Reihenfolge Kalender → To-dos → Rest, kompakte Kopfzeile",
+    "Versionsnummer in den Einstellungen"]],
+  ["V1.6", "20.12.2026", [
+    "Neues App-Symbol in Königsblau",
+    "Push-Mitteilungen aufs iPhone, TÜV-Warnung (orange ab TÜV-Monat, rot danach) mit Push",
+    "iPhone-Widget über Scriptable",
+    "Orlen/Star-Tankstellen mit 💳 markiert, 5 Tankstellen; „Spotify trennen“ in die Einstellungen verschoben"]],
+  ["V1.0 – V1.5", "Dez. 2026", [
+    "Grundausstattung: Wetter mit DWD-Warnungen, Motorrad-Check, Termine aus dem iCloud-Kalender und Termine eintragen, Alamos-Abgleich",
+    "To-dos vorrangig/nachrangig mit Teilen (frühere Technik-Einkaufsliste), Spotify und Radio, App-Knöpfe, Spritpreise mit Favoriten, Aktien, Vorrat und Blutdruck",
+    "Läuft auf dem Pi, erreichbar über Tailscale"]]
+];
+document.getElementById("cfgVer")?.addEventListener("click", () => {
+  $("#verListe").innerHTML = VERLAUF.map(([v, d, l], i) => `<details ${i===0?"open":""} style="margin:6px 0"><summary><b>${v}</b> <span class="muted small">${d}</span></summary><ul style="margin:6px 0 0 18px;padding:0">${l.map(x=>`<li style="margin:3px 0">${esc(x)}</li>`).join("")}</ul></details>`).join("");
+  $("#verDlg").showModal(); $("#verDlg .foot .btn").focus();
+});
 
 /* ---------------- Musik ---------------- */
 const audio = $("#audio");
@@ -890,11 +962,12 @@ window.toggleFav = async id => {
   const f = new Set(CFG.sprit_favoriten || []); f.has(id) ? f.delete(id) : f.add(id);
   try { CFG = await api("/api/config", {sprit_favoriten:[...f]}); loadFuel(true); toast(f.has(id) ? "Als Favorit gemerkt" : "Favorit entfernt"); } catch(e){ toast("Nicht gespeichert: "+e.message); }
 };
+const kursFmt = k => k.toLocaleString("de-DE", k < 1 ? {minimumFractionDigits:4,maximumFractionDigits:4} : {minimumFractionDigits:2,maximumFractionDigits:2});
 async function loadStocks(force){
   try {
     const j = await api("/api/aktien"+(force?"?neu":""));
-    $("#aktien").innerHTML = j.aktien.length ? `<div class="lst">${j.aktien.map(a => a.fehler ? `<div class="it"><div class="n"><b>${esc(a.name)}</b><small>nicht abrufbar</small></div></div>` :
-      `<div class="it"><div class="n"><b>${esc(a.name)}</b><small>${esc(a.symbol)}</small></div><span class="price">${a.kurs.toLocaleString("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2})} ${a.waehrung==="EUR"?"€":esc(a.waehrung)}</span><span class="${a.prozent>=0?"up":"down"}" style="min-width:4.5em;text-align:right;font-weight:600">${a.prozent==null?"":(a.prozent>=0?"▲ +":"▼ ")+a.prozent.toLocaleString("de-DE")+" %"}</span></div>`).join("")}</div>` : `<div class="muted small">Keine Aktien eingetragen.</div>`;
+    $("#aktien").innerHTML = j.aktien.length ? `<div class="lst">${j.aktien.map(a => a.fehler ? `<div class="it"><div class="n"><b>${esc(a.name)}</b><small>${esc(a.symbol)} · nicht abrufbar: ${esc(a.fehler)}</small></div></div>` :
+      `<div class="it"><div class="n"><b>${esc(a.name)}</b><small>${esc(a.symbol)}</small></div><span class="price" title="${a.orig_waehrung?`Börsenkurs ${a.orig_kurs.toLocaleString("de-DE",{maximumFractionDigits:4})} ${esc(a.orig_waehrung)}, umgerechnet in Euro`:""}">${kursFmt(a.kurs)} ${a.waehrung==="EUR"?"€":esc(a.waehrung)}</span><span class="${a.prozent>=0?"up":"down"}" style="min-width:4.5em;text-align:right;font-weight:600">${a.prozent==null?"":(a.prozent>=0?"▲ +":"▼ ")+a.prozent.toLocaleString("de-DE")+" %"}</span></div>`).join("")}</div>` : `<div class="muted small">Keine Aktien eingetragen.</div>`;
   } catch(e){ $("#aktien").innerHTML = `<div class="err">Aktien: ${esc(e.message)}</div>`; }
 }
 
@@ -1016,8 +1089,10 @@ async function start(){
   setInterval(() => loadWeather(false), 15*60e3);
   setInterval(() => loadWarnings(false), 10*60e3);
   setInterval(() => loadCalendar(false), 5*60e3);
-  setInterval(() => { loadFuel(false); loadStocks(false); }, 10*60e3);
+  setInterval(() => loadFuel(false), 10*60e3);
+  setInterval(() => { if (!document.hidden) loadStocks(false); }, 60e3);
   setInterval(loadState, 30e3);
+  { let vorher = 0; setInterval(() => { const n = STATE.todos.filter(t => !t.done && istKuenftig(t)).length; if (n !== vorher && !bearb) renderTodos(); vorher = n; }, 60e3); }
   setInterval(() => { loadVorrat(false); loadBlutdruck(false); }, 5*60e3);
   if (!DEMO){ $("#vorratLink").href = `https://${location.hostname}/`; $("#bdLink").href = `https://${location.hostname}:8443/`; }
   setInterval(() => { if (WX) { renderWeather(); renderMoto(); } }, 10*60e3);
@@ -1046,7 +1121,7 @@ function demoApi(path, body){
   return Promise.reject(new Error("unbekannt"));
 }
 const DEMO_CFG = {ort:"Laßrönne", lat:53.392, lon:10.158, moto_min_temp:10, moto_max_boe:50, moto_max_regen_prob:40, sprit_sorte:"e5", sprit_radius:10, sprit_favoriten:["s5"], motorraeder:[{name:"CF Moto",tuev:"2026-12"},{name:"Z650",tuev:"2026-11"},{name:"Auto Mama",tuev:"2027-06"}],
-  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", radio_zuletzt:[{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"},{name:"NDR 2",url:"https://x.example/ndr2"},{name:"Radio Hamburg",url:"https://x.example/rhh"}], hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-abcd…/cal.ics","…/private-wxyz…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V1.9"};
+  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", radio_zuletzt:[{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"},{name:"NDR 2",url:"https://x.example/ndr2"},{name:"Radio Hamburg",url:"https://x.example/rhh"}], hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-abcd…/cal.ics","…/private-wxyz…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V2.0"};
 let DEMO_STATE = {rev:1, todos:[
   {id:"a1", titel:"Klingel draußen reparieren", prio:"hoch", done:false},
   {id:"a2", titel:"Kameras im Außenbereich montieren", prio:"hoch", done:false},
