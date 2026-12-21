@@ -304,7 +304,16 @@ function uebersicht(u){
         ${(L.teile || []).length ? `<div class="small">${L.teile.map(t => `<button class="link small" onclick="uTeilUebernehmen('${u.id}','${esc(t)}')">+ ${esc(t)} in die Packliste</button>`).join(" · ")}</div>` : ""}
         <div class="hint">Stand ${esc(INFO.laender_stand || "")} · unverbindlich – aktuelle Regeln: <a href="${esc(L.url || INFO.laender_quelle || "#")}" target="_blank" rel="noopener">ADAC</a></div></div>`; }).join("");
   }
-  h += `<div class="sec">👥 Mitreisende</div>${(u.mitreisende || []).length ? u.mitreisende.map(p => `<div class="it"><span>${esc(p.name)}</span><span class="small muted">${esc(p.email || "")}</span></div>`).join("") : `<div class="hint">Allein unterwegs – Mitreisende fügst du über ✏️ hinzu.</div>`}`;
+  const mitEdit = mitOffen === u.id;
+  h += `<div class="sec">👥 Mitreisende <button class="ibtn" onclick="uMitEdit('${u.id}')" title="${mitEdit ? "Fertig" : "Mitreisende ändern"}">${mitEdit ? "✓" : "✏️"}</button></div>`
+    + ((u.mitreisende || []).length ? u.mitreisende.map(p => `<div class="it"><span>${esc(p.name)}</span><span class="small muted">${esc(p.email || "")}</span>${mitEdit ? `<button class="ibtn" onclick="uMitWeg('${u.id}','${p.id}')" title="Entfernen">✕</button>` : ""}</div>`).join("")
+       : `<div class="hint">Allein unterwegs${mitEdit ? "" : " – Mitreisende fügst du über ✏️ hinzu"}.</div>`);
+  if (mitEdit) {
+    const frei = (E().kontakte || []).filter(k => !(u.mitreisende || []).some(p => p.id === k.id));
+    h += `<div class="u-box">${frei.length ? `<div class="small muted">Aus deinen Kontakten:</div><div>${frei.map(k => `<button class="pill" onclick="uMitDazu('${u.id}','${k.id}')">+ ${esc(k.name)}</button>`).join(" ")}</div>` : ""}
+      <form class="add u-kform" onsubmit="uMitNeu(event,'${u.id}')" style="margin-top:6px"><input name="n" placeholder="Neue Person: Name" autocomplete="off" required><input name="m" type="email" placeholder="E-Mail (optional)" autocomplete="off"><button class="btn">+</button></form>
+      <div class="hint">Neue Personen landen auch in deinen Kontakten, damit du sie beim nächsten Urlaub nur antippen musst.</div></div>`;
+  }
   h += `<div class="sec">🔗 Links & Notizen</div><div class="u-links">${(u.links || []).map(l => `<span class="u-link"><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.text || l.url)}</a><button class="ibtn" onclick="uLinkWeg('${u.id}','${l.id}')">✕</button></span>`).join("")}</div>
     <form class="add" onsubmit="uLinkAdd(event,'${u.id}')"><input placeholder="Name, z. B. Infos Algarve" style="flex:0 0 38%"><input placeholder="https://…" inputmode="url"><button class="btn">+</button></form>
     <textarea class="u-notiz" placeholder="Notizen …" onchange="uNotiz('${u.id}',this.value)">${esc(u.notizen || "")}</textarea>`;
@@ -446,9 +455,23 @@ function karteZeichnen(u){
 }
 
 /* ---------------- Aktionen ---------------- */
+let mitOffen = null;
 const mitU = (id, fn) => save(s => { const u = (s.urlaube || []).find(x => x.id === id); if (u) fn(u, s); });
 const finde = (arr, id) => (arr || []).find(x => x.id === id);
 Object.assign(window, {
+  uMitEdit: id => { mitOffen = mitOffen === id ? null : id; renderUrlaub(); },
+  uMitDazu: (id, kid) => mitU(id, (u, s) => { const k = finde((s.urlaub_einst || {}).kontakte, kid); if (k && !(u.mitreisende ||= []).some(p => p.id === kid)) u.mitreisende.push({id: k.id, name: k.name, email: k.email || ""}); }),
+  uMitNeu: (ev, id) => { ev.preventDefault(); const f = ev.target, name = f.n.value.trim(), email = f.m.value.trim(); if (!name) return;
+    mitU(id, (u, s) => { s.urlaub_einst ||= standardEinst(); const ks = (s.urlaub_einst.kontakte ||= []);
+      let k = ks.find(x => x.name.toLowerCase() === name.toLowerCase());
+      if (!k) { k = {id: uid(), name, email}; ks.push(k); } else if (email && !k.email) k.email = email;
+      if (!(u.mitreisende ||= []).some(p => p.id === k.id)) u.mitreisende.push({id: k.id, name: k.name, email: k.email || ""}); }); },
+  uMitWeg: (id, pid) => { const u = U().find(x => x.id === id), p = finde(u && u.mitreisende, pid); if (!p) return;
+    const inKosten = (u.kosten || []).some(k => k.zahler === pid || (k.fuer || []).includes(pid)) || (u.check || []).some(c => c.wer === pid);
+    if (inKosten && !confirm(`${p.name} hat schon Kosten oder Aufgaben in diesem Urlaub.\nTrotzdem entfernen? Diese laufen dann auf dich.`)) return;
+    mitU(id, u => { u.mitreisende = (u.mitreisende || []).filter(x => x.id !== pid);
+      (u.kosten || []).forEach(k => { if (k.zahler === pid) k.zahler = "ich"; if (k.fuer) { k.fuer = k.fuer.filter(f => f !== pid); if (!k.fuer.length) k.fuer = ["ich"]; } });
+      (u.check || []).forEach(c => { if (c.wer === pid) c.wer = "ich"; }); }); },
   uWahl: id => { sel = id; tab = "uebersicht"; renderUrlaub(); const u = U().find(x => x.id === id); if (u) wetterLaden(u); },
   uTab: k => { tab = k; renderUrlaub(); },
   uArchivToggle: o => { zeigArchiv = o; },
@@ -884,18 +907,35 @@ async function verkleinern(file){
 
 /* --- Dialog --- */
 let bgBild = null, bgVorgabe = {};
+/* Welcher Urlaub passt zum Belegdatum? Reisezeitraum ±1 Tag (An-/Abreise), sonst keiner */
+function urlaubFuerDatum(datum){
+  if (!datum) return null;
+  const plus = (d, n) => { const x = new Date(d + "T12:00"); x.setDate(x.getDate() + n); return dkey(x); };
+  const k = U().filter(u => !imArchiv(u) && u.von && u.bis);
+  return k.find(u => u.von <= datum && datum <= u.bis) || k.find(u => plus(u.von, -1) <= datum && datum <= plus(u.bis, 1)) || null;
+}
+let bgUrlaubAuto = false;
+function bgUrlaubNachDatum(){
+  const f = $("#bgForm"); if (!bgUrlaubAuto) return;
+  const u = urlaubFuerDatum(f.datum.value);
+  f.urlaub.value = u ? u.id : "";
+  $("#bgAuto").textContent = u ? `↳ automatisch zugeordnet: ${u.ziel} (Belegdatum liegt im Reisezeitraum)` : "↳ Belegdatum liegt in keinem Urlaub – wird als allgemeiner Beleg gespeichert";
+  bgUmschalten();
+}
 window.belegNeu = (vorgabe = {}) => {
   bgBild = null; bgVorgabe = vorgabe;
   const f = $("#bgForm");
   f.reset();
-  const aktiv = U().filter(u => phase(u) === "im")[0] || (vorgabe.urlaub && U().find(u => u.id === vorgabe.urlaub));
-  f.urlaub.innerHTML = `<option value="">– kein Urlaub –</option>` + U().filter(u => !imArchiv(u)).map(u => `<option value="${u.id}" ${aktiv && aktiv.id === u.id ? "selected" : ""}>${flagge(u.cc)} ${esc(u.ziel)}</option>`).join("");
+  bgUrlaubAuto = vorgabe.urlaub === undefined && !vorgabe.motorrad;   // oberer Knopf: Urlaub am Datum erkennen
+  const aktiv = bgUrlaubAuto ? urlaubFuerDatum(heute()) : (U().filter(u => phase(u) === "im")[0] || (vorgabe.urlaub && U().find(u => u.id === vorgabe.urlaub)));
+  f.urlaub.innerHTML = `<option value="">– kein Urlaub (allgemeiner Beleg) –</option>` + U().filter(u => !imArchiv(u)).map(u => `<option value="${u.id}" ${aktiv && aktiv.id === u.id ? "selected" : ""}>${flagge(u.cc)} ${esc(u.ziel)}</option>`).join("");
   if (vorgabe.urlaub === null) f.urlaub.value = "";
   f.art.value = vorgabe.art || "sonst"; f.datum.value = heute(); f.voll.checked = true;
   f.motorrad.innerHTML = (CFG.motorraeder || []).map(b => `<option>${esc(b.name)}</option>`).join("");
   const u = U().find(x => x.id === f.urlaub.value);
   f.motorrad.value = vorgabe.motorrad || (u && u.motorrad) || (CFG.motorraeder || [])[0]?.name || "";
-  $("#bgVorschau").innerHTML = ""; $("#bgOcr").textContent = "";
+  $("#bgVorschau").innerHTML = ""; $("#bgOcr").textContent = ""; $("#bgAuto").textContent = "";
+  if (bgUrlaubAuto) bgUrlaubNachDatum();
   bgUmschalten(); $("#bgDlg").showModal();
 };
 function bgUmschalten(){
@@ -911,7 +951,7 @@ function bgUmschalten(){
     f.land.innerHTML = ["DE", ...laenderVon(u)].map(cc => `<option value="${cc}">${flagge(cc)} ${esc(INFO.laender?.[cc]?.name || cc)}</option>`).join("");
   }
   $("#bgUrlaubHint").textContent = u ? (art === "tanken" ? "Kommt in den Tank-Verlauf des Motorrads und als Ausgabe in den Urlaub." : art === "unterkunft" || art === "faehre" ? "Kommt als „gebucht“ unter Route & Unterkünfte und damit in die Kosten." : "Kommt als Ausgabe in die Kosten des Urlaubs.")
-    : (art === "tanken" ? "Kommt in den Tank-Verlauf des Motorrads (Verbrauch, km-Stand)." : "Ohne Urlaub wird nur der Beleg gespeichert – wähl am besten einen Urlaub aus.");
+    : (art === "tanken" ? "Kommt in den Tank-Verlauf des Motorrads (Verbrauch, km-Stand)." : "Allgemeiner Beleg: wird mit Foto auf dem Pi gespeichert – später fürs Finanzdashboard.");
 }
 async function bgFoto(ev){
   const file = ev.target.files[0]; if (!file) return;
@@ -924,7 +964,7 @@ async function bgFoto(ev){
     const r = belegAuswerten(data.text || ""), f = $("#bgForm");
     if (r.betrag) f.betrag.value = r.betrag.toFixed(2);
     if (r.liter) f.liter.value = String(r.liter).replace(".", ",");
-    if (r.datum) f.datum.value = r.datum;
+    if (r.datum) { f.datum.value = r.datum; bgUrlaubNachDatum(); }
     if (r.art && !bgVorgabe.art) { f.art.value = r.art; bgUmschalten(); }
     out.textContent = r.betrag ? `Erkannt: ${eur(r.betrag)}${r.liter ? `, ${fmtL(r.liter)} l` : ""}${r.datum ? `, ${datumJ(r.datum)}` : ""} – bitte kurz prüfen.` : "Kein Betrag erkannt – bitte von Hand eintragen.";
   } catch(e){ out.textContent = "Texterkennung nicht möglich – bitte von Hand eintragen. (" + e.message + ")"; }
@@ -967,7 +1007,7 @@ document.body.insertAdjacentHTML("beforeend", `
   <div class="two"><div><label>Art</label><select name="art">${Object.entries(BELEG_ART).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></div>
     <div><label>Betrag (€)</label><input name="betrag" inputmode="decimal" placeholder="0,00"></div></div>
   <div class="two"><div><label>Datum</label><input type="date" name="datum"></div><div><label>Wofür / wo (optional)</label><input name="text" placeholder="z. B. Camping Bordeaux"></div></div>
-  <label>Urlaub</label><select name="urlaub"></select><div class="hint" id="bgUrlaubHint"></div>
+  <label>Wofür – Urlaub</label><select name="urlaub"></select><div class="hint" id="bgAuto" style="color:#1d4ed8"></div><div class="hint" id="bgUrlaubHint"></div>
   <div id="bgTank"><fieldset><legend>⛽ Tanken</legend>
     <div class="three"><div><label>Motorrad</label><select name="motorrad"></select></div><div><label>Liter</label><input name="liter" inputmode="decimal"></div><div><label>Kilometerstand</label><input name="km" inputmode="numeric"></div></div>
     <label class="u-chk"><input type="checkbox" name="voll"> vollgetankt (nötig für den Verbrauch)</label>
@@ -979,6 +1019,9 @@ document.body.insertAdjacentHTML("beforeend", `
 </div><div class="foot"><button type="button" class="btn ghost" onclick="this.closest('dialog').close()">Abbrechen</button><button class="btn">Speichern</button></div></form></dialog>`);
 $("#bgForm").foto.addEventListener("change", bgFoto);
 ["art", "urlaub", "sammel"].forEach(n => $("#bgForm")[n].addEventListener("change", bgUmschalten));
+$("#bgForm").datum.addEventListener("change", bgUrlaubNachDatum);
+$("#bgForm").urlaub.addEventListener("change", () => { bgUrlaubAuto = false; $("#bgAuto").textContent = ""; });
+document.getElementById("btnBeleg")?.addEventListener("click", () => belegNeu());
 $("#bgForm").addEventListener("submit", bgSpeichern);
 
 

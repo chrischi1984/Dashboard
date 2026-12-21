@@ -33,7 +33,7 @@ PORT = int(os.environ.get("PORT", "8090"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 VORRAT_URL = os.environ.get("VORRAT_URL", "http://127.0.0.1:8080")
 BLUTDRUCK_URL = os.environ.get("BLUTDRUCK_URL", "http://127.0.0.1:8000")
-VERSION = "V2.0"
+VERSION = "V2.1"
 UA = "Dashboard-Homeserver/1.0 (privat)"
 
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
@@ -870,6 +870,57 @@ def beleg_speichern(data_url):
     return {"id": f"{bid}.{endung}"}
 
 # ---------------------------------------------------------------- Erinnerungen an To-dos und Teile (Push)
+WDH_STUNDEN = (8, 22)  # stündliche Erinnerungen nur tagsüber
+
+
+def wdh_letzte(w, jetzt):
+    """Letzte fällige Wiederholung (<= jetzt) eines regelmäßigen To-dos als 'YYYY-MM-DDTHH:MM', sonst None."""
+    if not w or not w.get("art"):
+        return None
+    try:
+        hh, mm = (int(x) for x in (w.get("zeit") or "09:00").split(":"))
+        start = dt.datetime.strptime((w.get("start") or jetzt.strftime("%Y-%m-%d"))[:10], "%Y-%m-%d")
+    except Exception:
+        return None
+    art = w["art"]
+    if art == "stuendlich":
+        k = jetzt.replace(minute=mm, second=0, microsecond=0)
+        if k > jetzt:
+            k -= dt.timedelta(hours=1)
+        if k.hour > WDH_STUNDEN[1]:
+            k = k.replace(hour=WDH_STUNDEN[1])
+        if k.hour < WDH_STUNDEN[0]:
+            k = (k - dt.timedelta(days=1)).replace(hour=WDH_STUNDEN[1])
+    else:
+        k = jetzt.replace(hour=hh, minute=mm, second=0, microsecond=0)
+        if art == "taeglich":
+            if k > jetzt:
+                k -= dt.timedelta(days=1)
+        elif art == "woechentlich":
+            k -= dt.timedelta(days=(k.weekday() - start.weekday()) % 7)
+            if k > jetzt:
+                k -= dt.timedelta(days=7)
+        elif art == "monatlich":
+            def am(j, m):
+                import calendar
+                return k.replace(year=j, month=m, day=min(start.day, calendar.monthrange(j, m)[1]))
+            k = am(k.year, k.month)
+            if k > jetzt:
+                j, m = (k.year, k.month - 1) if k.month > 1 else (k.year - 1, 12)
+                k = am(j, m)
+        else:
+            return None
+    if k < start:
+        return None
+    return k.strftime("%Y-%m-%dT%H:%M")
+
+
+def regel_faellig(t, jetzt):
+    """Regelmäßiges To-do ist fällig, wenn die letzte Wiederholung noch nicht abgehakt wurde."""
+    l = wdh_letzte(t.get("wdh"), jetzt)
+    return bool(l) and l > (t.get("erledigt_bis") or "")
+
+
 def check_erinnerungen(jetzt=None):
     """Schickt fällige Erinnerungen (je To-do/Teil beliebig viele) einmalig als Push-Mitteilung."""
     jetzt = jetzt or dt.datetime.now()
@@ -899,10 +950,22 @@ def check_erinnerungen(jetzt=None):
                     n = send_push("⏰ Kaufen", text, "erinnerung-" + str(e.get("id")))
                 if n > 0:
                     erledigt.add(e.get("id"))
-    if not erledigt:
+    regel_push = {}
+    for t in st.get("todos", []):
+        if t.get("prio") != "regel" or not t.get("wdh"):
+            continue
+        l = wdh_letzte(t["wdh"], jetzt)
+        if not l or l <= (t.get("erledigt_bis") or "") or l <= (t.get("gepusht") or "") or l < zu_alt:
+            continue
+        if send_push("🔁 " + t.get("titel", ""), "Regelmäßige Erinnerung", "regel-" + str(t.get("id")) + "-" + l) > 0:
+            regel_push[t.get("id")] = l
+    if not erledigt and not regel_push:
         return 0
     with lock:
         cur = load_json(STATE_FILE, empty_state())
+        for t in cur.get("todos", []):
+            if t.get("id") in regel_push:
+                t["gepusht"] = regel_push[t["id"]]
         for liste in (cur.get("todos", []), cur.get("teile", []), *[u.get("check", []) for u in cur.get("urlaube", [])]):
             for it in liste:
                 for e in it.get("erinnerungen") or []:
@@ -910,7 +973,65 @@ def check_erinnerungen(jetzt=None):
                         e["gesendet"] = jetzt.isoformat(timespec="minutes")
         cur["rev"] = int(cur.get("rev", 0)) + 1
         save_json(STATE_FILE, cur)
-    return len(erledigt)
+    return len(erledigt) + len(regel_push)
+
+
+FINANZ_API = os.environ.get("FINANZ_API", "http://127.0.0.1:8001/api/dashboard/erinnerungen")
+
+
+def finanz_abgleich(daten=None):
+    """Holt die offenen Erinnerungen des Finanztools (nur lokal auf dem Pi) und spiegelt sie als nachrangige To-dos.
+    Format: {"erinnerungen": [{"id": "dkb-2026-12", "titel": "Kontoauszug DKB einspielen", "ab": "2027-01-01T09:00", "link": "/#import"}]}
+    Verschwindet eine id aus der Liste, ist die Sache im Finanztool erledigt -> To-do wird entfernt."""
+    if daten is None:
+        try:
+            daten = http_get_json(FINANZ_API, timeout=5)
+        except Exception:
+            return None  # Finanztool aus oder (noch) ohne Schnittstelle: nichts anfassen
+    liste = [e for e in (daten or {}).get("erinnerungen", []) if e.get("id") and e.get("titel")]
+    jetzt_s = dt.datetime.now().strftime("%Y-%m-%dT%H:%M")
+    with lock:
+        st = load_json(STATE_FILE, empty_state())
+        todos = st.setdefault("todos", [])
+        vorhanden = {t.get("fin_id"): t for t in todos if t.get("quelle") == "finanz"}
+        neu_ids = set()
+        geaendert = False
+        for e in liste:
+            fid = "fin-" + str(e["id"])[:80]
+            neu_ids.add(fid)
+            titel = "💶 " + str(e["titel"])[:120]
+            ab = (e.get("ab") or "")[:16] or jetzt_s
+            link = str(e.get("link") or "")[:200]
+            t = vorhanden.get(fid)
+            if not t:
+                todos.append({"id": fid, "fin_id": fid, "quelle": "finanz", "titel": titel, "prio": "niedrig", "done": False,
+                              "link": link, "erinnerungen": [{"id": fid + "-e", "zeit": ab}],
+                              "erstellt": dt.datetime.now().isoformat(timespec="seconds")})
+                geaendert = True
+            elif t.get("titel") != titel or t.get("link") != link:
+                t["titel"], t["link"] = titel, link
+                geaendert = True
+        weg = [t for t in todos if t.get("quelle") == "finanz" and t.get("fin_id") not in neu_ids]
+        if weg:
+            st["todos"] = [t for t in todos if t not in weg]
+            ids = {t["id"] for t in weg}
+            for p in st.get("teile", []):
+                if p.get("todo") in ids:
+                    p["todo"] = None
+            geaendert = True
+        if geaendert:
+            st["rev"] = int(st.get("rev", 0)) + 1
+            save_json(STATE_FILE, st)
+    return {"aktiv": len(neu_ids), "entfernt": len(weg)}
+
+
+def finanz_loop():
+    while True:
+        try:
+            finanz_abgleich()
+        except Exception:
+            pass
+        time.sleep(300)
 
 
 def erinnerung_loop():
@@ -1259,7 +1380,8 @@ def widget_data(cfg):
     jetzt_s = jetzt.strftime("%Y-%m-%dT%H:%M")
     # wie im Dashboard: To-dos erst ab der ersten Erinnerung, ohne Erinnerung sofort
     offen = [t for t in st.get("todos", []) if not t.get("done")
-             and min([e.get("zeit", "") for e in t.get("erinnerungen") or []] or [""]) <= jetzt_s]
+             and (regel_faellig(t, jetzt) if t.get("prio") == "regel"
+                  else min([e.get("zeit", "") for e in t.get("erinnerungen") or []] or [""]) <= jetzt_s)]
     vor = [t["titel"] for t in offen if t.get("prio") != "niedrig"]
     return {"version": VERSION, "stand": jetzt.strftime("%H:%M"), "tuev": tuev, "termine": termine,
             "bis": ende, "naechste_woche": tage_bis_so == 0,
@@ -1487,5 +1609,6 @@ if __name__ == "__main__":
     os.makedirs(DATA_DIR, exist_ok=True)
     threading.Thread(target=sync_loop, daemon=True).start()
     threading.Thread(target=erinnerung_loop, daemon=True).start()
+    threading.Thread(target=finanz_loop, daemon=True).start()
     print(f"Dashboard {VERSION} auf Port {PORT}, Daten in {DATA_DIR}", flush=True)
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

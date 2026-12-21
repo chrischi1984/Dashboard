@@ -4,6 +4,8 @@ services:
     container_name: dashboard
     restart: unless-stopped
     working_dir: /app
+    # läuft als Benutzer blackburn (nicht root), damit die Sicherung alle Dateien in ~/dashboard-daten lesen kann
+    user: "1000:1000"
     # beim ersten Start einmalig das Push-Modul nach ~/dashboard-daten/pylib installieren
     command: sh -c "[ -d /data/pylib/pywebpush ] || pip install --quiet --no-cache-dir --target /data/pylib 'pywebpush>=2.0'; exec python -u /app/server.py"
     environment:
@@ -13,6 +15,7 @@ services:
       - PORT=8090
       - HOST=127.0.0.1
       - PYTHONPATH=/data/pylib
+      - HOME=/tmp
     volumes:
       - ./:/app:ro
       - ${HOME}/dashboard-daten:/data
