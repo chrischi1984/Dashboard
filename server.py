@@ -33,7 +33,7 @@ PORT = int(os.environ.get("PORT", "8090"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 VORRAT_URL = os.environ.get("VORRAT_URL", "http://127.0.0.1:8080")
 BLUTDRUCK_URL = os.environ.get("BLUTDRUCK_URL", "http://127.0.0.1:8000")
-VERSION = "V1.8"
+VERSION = "V1.9"
 UA = "Dashboard-Homeserver/1.0 (privat)"
 
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
@@ -568,6 +568,285 @@ def check_tuev(cfg, jetzt=None):
 
 
 
+
+# ================================================================ Urlaub (V1.9)
+GPX_DIR = os.path.join(DATA_DIR, "gpx")
+ROUTEN_FILE = os.path.join(DATA_DIR, "routen.json")
+
+# Hinweise für Motorradfahrer je Land (Stand Dez. 2026, unverbindlich – vor der Reise beim ADAC prüfen).
+# Quellen: ÖAMTC „Mitführpflichten Motorrad 2025“, ADAC Rechtsberatung Motorrad Ausland, motorradonline.de
+LAENDER_STAND = "Dez. 2026"
+LAENDER_QUELLE = "https://www.adac.de/der-adac/rechtsberatung/motorrad/ausland/"
+LAENDER = {
+    "FR": {"name": "Frankreich", "flagge": "🇫🇷", "url": "https://www.adac.de/der-adac/rechtsberatung/motorrad/ausland/frankreich/",
+           "hinweise": ["CE-geprüfter Helm mit reflektierenden Aufklebern (Fahrer und Beifahrer)",
+                        "CE-zertifizierte Motorradhandschuhe – Pflicht für Fahrer und Beifahrer",
+                        "Warnweste mitführen – für alle Mitfahrenden"],
+           "teile": ["Reflex-Aufkleber für den Helm", "CE-Motorradhandschuhe", "Warnweste"]},
+    "BE": {"name": "Belgien", "flagge": "🇧🇪", "hinweise": ["Schutzkleidung Pflicht: Handschuhe, langärmelige Jacke, lange Hose oder Overall, Stiefel über die Knöchel"],
+           "teile": ["Motorradstiefel (knöchelhoch)", "Motorradhandschuhe"]},
+    "IT": {"name": "Italien", "flagge": "🇮🇹", "hinweise": ["Warnweste – Pflicht für alle Mitfahrenden"], "teile": ["Warnweste"]},
+    "ES": {"name": "Spanien", "flagge": "🇪🇸", "hinweise": ["Warnweste mitführen"], "teile": ["Warnweste"]},
+    "PT": {"name": "Portugal", "flagge": "🇵🇹", "hinweise": ["Warnweste: Pflicht nur für in Portugal zugelassene Motorräder – mitnehmen schadet nicht"], "teile": []},
+    "HR": {"name": "Kroatien", "flagge": "🇭🇷", "hinweise": ["Ersatzlampenset mitführen (gilt nicht für LED/Xenon)"], "teile": ["Ersatzlampenset"]},
+    "LU": {"name": "Luxemburg", "flagge": "🇱🇺", "hinweise": ["Warnweste mitführen – für alle Mitfahrenden"], "teile": ["Warnweste"]},
+    "SK": {"name": "Slowakei", "flagge": "🇸🇰", "hinweise": ["Warnweste mitführen – für alle Mitfahrenden"], "teile": ["Warnweste"]},
+    "SI": {"name": "Slowenien", "flagge": "🇸🇮", "hinweise": ["Warnweste mitführen"], "teile": ["Warnweste"]},
+    "HU": {"name": "Ungarn", "flagge": "🇭🇺", "hinweise": ["Warnweste mitführen – für alle Mitfahrenden"], "teile": ["Warnweste"]},
+    "LT": {"name": "Litauen", "flagge": "🇱🇹", "hinweise": ["Warnweste mitführen"], "teile": ["Warnweste"]},
+    "AT": {"name": "Österreich", "flagge": "🇦🇹", "hinweise": ["Keine besonderen Mitführpflichten bekannt – Vignette/Maut prüfen"], "teile": []},
+    "CH": {"name": "Schweiz", "flagge": "🇨🇭", "hinweise": ["Keine besonderen Mitführpflichten bekannt – Vignette/Maut prüfen"], "teile": []},
+    "NL": {"name": "Niederlande", "flagge": "🇳🇱", "hinweise": ["Keine besonderen Mitführpflichten bekannt"], "teile": []},
+    "DK": {"name": "Dänemark", "flagge": "🇩🇰", "hinweise": ["Keine besonderen Mitführpflichten bekannt"], "teile": []},
+    "PL": {"name": "Polen", "flagge": "🇵🇱", "hinweise": ["Keine besonderen Mitführpflichten bekannt"], "teile": []},
+    "CZ": {"name": "Tschechien", "flagge": "🇨🇿", "hinweise": ["Warnweste bei Panne/Unfall tragen"], "teile": ["Warnweste"]},
+    "DE": {"name": "Deutschland", "flagge": "🇩🇪", "hinweise": [], "teile": []},
+}
+
+
+def geocode(q):
+    d = http_get_json("https://geocoding-api.open-meteo.com/v1/search?" +
+                      urllib.parse.urlencode({"name": q, "count": 6, "language": "de", "format": "json"}))
+    return {"treffer": [{"name": r.get("name"), "land": r.get("country"), "cc": (r.get("country_code") or "").upper(),
+                         "region": r.get("admin1") or "", "lat": r.get("latitude"), "lon": r.get("longitude")}
+                        for r in d.get("results") or []]}
+
+
+def klima(lat, lon, monat):
+    """Übliches Wetter im Reisemonat: Mittel der letzten 3 Jahre (Open-Meteo-Archiv)."""
+    heute = dt.date.today()
+    tmax, tmin, regentage, jahre = [], [], 0, 0
+    for j in range(1, 4):
+        y = heute.year - j
+        start = dt.date(y, monat, 1)
+        ende = (dt.date(y + (monat == 12), monat % 12 + 1, 1) - dt.timedelta(days=1))
+        d = http_get_json("https://archive-api.open-meteo.com/v1/archive?" + urllib.parse.urlencode({
+            "latitude": lat, "longitude": lon, "start_date": start.isoformat(), "end_date": ende.isoformat(),
+            "daily": "temperature_2m_max,temperature_2m_min,precipitation_sum", "timezone": "auto"}), timeout=25)
+        dd = d.get("daily") or {}
+        tmax += [x for x in dd.get("temperature_2m_max") or [] if x is not None]
+        tmin += [x for x in dd.get("temperature_2m_min") or [] if x is not None]
+        regentage += sum(1 for x in dd.get("precipitation_sum") or [] if x is not None and x >= 1)
+        jahre += 1
+    if not tmax:
+        return {"ok": False}
+    mx, mn = sum(tmax) / len(tmax), sum(tmin) / len(tmin)
+    return {"ok": True, "tmax": round(mx), "tmin": round(mn), "regentage": round(regentage / jahre),
+            "klasse": "warm" if mx >= 24 else "mild" if mx >= 14 else "kalt"}
+
+
+def vorhersage(lat, lon):
+    d = http_get_json("https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode({
+        "latitude": lat, "longitude": lon, "forecast_days": 16, "timezone": "auto",
+        "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"}))
+    dd = d.get("daily") or {}
+    return {"tage": [{"datum": t, "code": c, "max": a, "min": b, "regen": p} for t, c, a, b, p in
+                     zip(dd.get("time", []), dd.get("weather_code", []), dd.get("temperature_2m_max", []),
+                         dd.get("temperature_2m_min", []), dd.get("precipitation_probability_max", []))]}
+
+
+def spritpreis_de(cfg):
+    """Mittlerer Super-E5-Preis der offenen Tankstellen in der Nähe (Tankerkönig), sonst None."""
+    try:
+        f = cached("sprit", 600, lambda: fetch_fuel(cfg))
+        p = [s["preis"] for s in f.get("tankstellen", []) if s.get("preis")]
+        return round(sum(p) / len(p), 3) if p else None
+    except Exception:
+        return None
+
+
+def _haversine(a, b):
+    import math
+    la1, lo1, la2, lo2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+    return 6371 * 2 * math.asin(math.sqrt(h))
+
+
+def parse_gpx(text):
+    pts = []
+    for tag in ("trkpt", "rtept"):
+        for m in re.finditer(r"<%s\b[^>]*>" % tag, text):
+            t = m.group(0)
+            la = re.search(r'lat="([-0-9.]+)"', t)
+            lo = re.search(r'lon="([-0-9.]+)"', t)
+            if la and lo:
+                pts.append((float(la.group(1)), float(lo.group(1))))
+        if pts:
+            break
+    if len(pts) < 2:
+        raise ValueError("In der Datei wurden keine Routenpunkte gefunden – ist es wirklich eine GPX-Datei?")
+    km, cum = 0.0, [0.0]
+    for i in range(1, len(pts)):
+        km += _haversine(pts[i - 1], pts[i])
+        cum.append(km)
+    step = max(1, len(pts) // 400)
+    vereinfacht = [list(p) for p in pts[::step]] + [list(pts[-1])]
+    return pts, cum, round(km), vereinfacht
+
+
+def _land_von(lat, lon):
+    d = http_get_json("https://nominatim.openstreetmap.org/reverse?" + urllib.parse.urlencode(
+        {"format": "json", "lat": lat, "lon": lon, "zoom": 3, "accept-language": "de"}), timeout=15)
+    return ((d.get("address") or {}).get("country_code") or "").upper()
+
+
+def laender_der_route(uid):
+    """Läuft im Hintergrund: Länder entlang der Route (Probe ca. alle 40 km, OSM-Nominatim, max. 1 Anfrage/s)."""
+    with open(os.path.join(GPX_DIR, uid + ".gpx"), encoding="utf-8", errors="replace") as f:
+        pts, cum, km, _ = parse_gpx(f.read())
+    proben, naechste = [], 0.0
+    for p, c in zip(pts, cum):
+        if c >= naechste:
+            proben.append((p, c))
+            naechste = c + max(40.0, km / 120)
+    proben.append((pts[-1], cum[-1]))
+    laender, letzte, letzte_km = {}, None, 0.0
+    for p, c in proben:
+        try:
+            cc = _land_von(*p) or letzte
+        except Exception:
+            cc = letzte
+        if letzte is not None:
+            laender[letzte] = laender.get(letzte, 0) + (c - letzte_km)
+        letzte, letzte_km = cc, c
+        time.sleep(1.1)
+    with lock:
+        r = load_json(ROUTEN_FILE, {})
+        if uid in r:
+            r[uid]["laender"] = [{"cc": k, "km": round(v)} for k, v in sorted(laender.items(), key=lambda x: -x[1]) if k and v > 0]
+            r[uid]["laender_fertig"] = True
+            save_json(ROUTEN_FILE, r)
+
+
+def gpx_speichern(uid, name, text):
+    if not re.fullmatch(r"[\w-]{4,40}", uid or ""):
+        raise ValueError("ungültige Urlaubs-ID")
+    pts, cum, km, vereinfacht = parse_gpx(text)
+    os.makedirs(GPX_DIR, exist_ok=True)
+    with open(os.path.join(GPX_DIR, uid + ".gpx"), "w", encoding="utf-8") as f:
+        f.write(text)
+    info = {"name": (name or "route.gpx")[:80], "km": km, "punkte": vereinfacht,
+            "start": list(pts[0]), "ziel": list(pts[-1]), "laender": [], "laender_fertig": False,
+            "hochgeladen": dt.datetime.now().isoformat(timespec="minutes")}
+    with lock:
+        r = load_json(ROUTEN_FILE, {})
+        r[uid] = info
+        save_json(ROUTEN_FILE, r)
+    threading.Thread(target=laender_der_route, args=(uid,), daemon=True).start()
+    return info
+
+
+# ---------------------------------------------------------------- einfache PDF-Erzeugung (Text, Helvetica, Umlaute)
+def _pdf_text(s):
+    s = re.sub(r"[^\u0000-\u00ff€–—„“”‚‘’…•]", "", s)  # Emojis usw. entfernen
+    b = s.encode("cp1252", "replace")
+    return b.replace(b"\\", b"\\\\").replace(b"(", b"\\(").replace(b")", b"\\)")
+
+
+def make_pdf(titel, abschnitte):
+    """abschnitte: [{"titel": str, "zeilen": [str]}] → einfaches, sauberes A4-PDF."""
+    W, H, L, R, T, B = 595, 842, 50, 50, 60, 60
+    import textwrap
+    seiten, cur, y = [], [], H - T
+
+    def neue():
+        nonlocal cur, y
+        if cur:
+            seiten.append(cur)
+        cur, y = [], H - T
+
+    def zeile(txt, size=10.5, bold=False, farbe=(0.04, 0.11, 0.30), abstand=None):
+        nonlocal y
+        lh = abstand or size * 1.45
+        if y - lh < B:
+            neue()
+        cur.append((txt, size, bold, farbe, y))
+        y -= lh
+
+    # Kopf
+    cur.append(("__BAND__", 0, False, None, 0))
+    zeile(titel, 20, True, (1, 1, 1), 34)
+    zeile("Erstellt am " + dt.date.today().strftime("%d.%m.%Y") + " mit dem Dashboard", 9, False, (0.85, 0.9, 1), 30)
+    for a in abschnitte:
+        y -= 6
+        zeile(a["titel"], 13, True, (0.10, 0.23, 0.61), 20)
+        for z in a.get("zeilen") or ["–"]:
+            fett = z.startswith("**")
+            z = z.strip("*")
+            for i, teil in enumerate(textwrap.wrap(z, 92) or [""]):
+                zeile(("    " if i else "") + teil, 10.5, fett)
+    neue()
+    objs = []
+
+    def add(b):
+        objs.append(b)
+        return len(objs)
+
+    font = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
+    fontb = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>")
+    pages_id = len(objs) + 1 + 2 * len(seiten)
+    kids = []
+    for nr, s in enumerate(seiten):
+        ops = []
+        for txt, size, bold, farbe, yy in s:
+            if txt == "__BAND__":
+                ops.append(b"0.10 0.23 0.61 rg 0 %d %d 110 re f" % (H - 110, W))
+                continue
+            ops.append(b"BT /%s %.1f Tf %.3f %.3f %.3f rg %d %.1f Td (%s) Tj ET" % (
+                b"F2" if bold else b"F1", size, farbe[0], farbe[1], farbe[2], L, yy - size, _pdf_text(txt)))
+        ops.append(b"BT /F1 8 Tf 0.4 0.45 0.6 rg %d 30 Td (Seite %d von %d) Tj ET" % (W - R - 60, nr + 1, len(seiten)))
+        stream = b"\n".join(ops)
+        c = add(b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream))
+        kids.append(add(b"<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] /Contents %d 0 R "
+                        b"/Resources << /Font << /F1 %d 0 R /F2 %d 0 R >> >> >>" % (pages_id, W, H, c, font, fontb)))
+    add(b"<< /Type /Pages /Kids [%s] /Count %d >>" % (b" ".join(b"%d 0 R" % k for k in kids), len(kids)))
+    cat = add(b"<< /Type /Catalog /Pages %d 0 R >>" % pages_id)
+    out, offs = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n"), []
+    for i, o in enumerate(objs, 1):
+        offs.append(len(out))
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    x = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    out += b"".join(b"%010d 00000 n \n" % o for o in offs)
+    out += b"trailer\n<< /Size %d /Root %d 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, cat, x)
+    return bytes(out)
+
+
+def check_urlaub_push(jetzt=None):
+    """7 Tage und 1 Tag vor Abfahrt um 18 Uhr: offene Planungspunkte melden (einmalig)."""
+    jetzt = jetzt or dt.datetime.now()
+    if jetzt.hour != 18:
+        return 0
+    with lock:
+        st = load_json(STATE_FILE, empty_state())
+        log = load_json(PUSH_LOG, {})
+    n = 0
+    for u in st.get("urlaube", []):
+        try:
+            tage = (dt.date.fromisoformat(u.get("von", "")) - jetzt.date()).days
+        except ValueError:
+            continue
+        if tage not in (7, 1):
+            continue
+        key = f"urlaub|{u.get('id')}|{tage}"
+        if key in log:
+            continue
+        offen = [c for c in u.get("check", []) if not c.get("done")]
+        offen_b = [b for b in u.get("buchungen", []) if not b.get("gebucht") and b.get("art") not in ("freunde",)]
+        wann = "morgen" if tage == 1 else "in einer Woche"
+        if offen or offen_b:
+            text = f"{u.get('ziel')} geht {wann} los – noch offen: {len(offen)} {'Punkt' if len(offen) == 1 else 'Punkte'}" + (f", {len(offen_b)} Buchungen" if offen_b else "")
+        else:
+            text = f"{u.get('ziel')} geht {wann} los – alles erledigt 👍"
+        if send_push("🏖️ Urlaub", text, "urlaub-" + str(u.get("id"))) > 0:
+            log[key] = jetzt.isoformat(timespec="minutes")
+            n += 1
+    if n:
+        with lock:
+            save_json(PUSH_LOG, log)
+    return n
+
+
 # ---------------------------------------------------------------- Erinnerungen an To-dos und Teile (Push)
 def check_erinnerungen(jetzt=None):
     """Schickt fällige Erinnerungen (je To-do/Teil beliebig viele) einmalig als Push-Mitteilung."""
@@ -578,7 +857,8 @@ def check_erinnerungen(jetzt=None):
         st = load_json(STATE_FILE, empty_state())
     todos = {t.get("id"): t for t in st.get("todos", [])}
     erledigt = set()
-    for art, liste in (("todo", st.get("todos", [])), ("teil", st.get("teile", []))):
+    ucheck = [dict(c, titel=f"{u.get('ziel')}: {c.get('text', '')}") for u in st.get("urlaube", []) for c in u.get("check", [])]
+    for art, liste in (("todo", st.get("todos", [])), ("teil", st.get("teile", [])), ("todo", ucheck)):
         for it in liste:
             if it.get("done"):
                 continue
@@ -601,7 +881,7 @@ def check_erinnerungen(jetzt=None):
         return 0
     with lock:
         cur = load_json(STATE_FILE, empty_state())
-        for liste in (cur.get("todos", []), cur.get("teile", [])):
+        for liste in (cur.get("todos", []), cur.get("teile", []), *[u.get("check", []) for u in cur.get("urlaube", [])]):
             for it in liste:
                 for e in it.get("erinnerungen") or []:
                     if e.get("id") in erledigt:
@@ -615,6 +895,10 @@ def erinnerung_loop():
     while True:
         try:
             check_erinnerungen()
+        except Exception:
+            pass
+        try:
+            check_urlaub_push()
         except Exception:
             pass
         time.sleep(60 - dt.datetime.now().second + 2)  # kurz nach jeder vollen Minute
@@ -1000,6 +1284,30 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, widget_data(cfg))
             if u.path == "/radio":
                 return self.radio_stream(cfg)
+            if u.path == "/urlaub.js":
+                with open(os.path.join(APP_DIR, "urlaub.js"), "rb") as f:
+                    return self.send(200, f.read(), "text/javascript; charset=utf-8")
+            if u.path == "/api/urlaub/geocode":
+                q = (qs.get("q") or [""])[0].strip()
+                return self.send(200, cached("geo:" + q.lower(), 86400, lambda: geocode(q)) if q else {"treffer": []})
+            if u.path == "/api/urlaub/klima":
+                la, lo, mo = float(qs["lat"][0]), float(qs["lon"][0]), int(qs["monat"][0])
+                return self.send(200, cached(f"klima:{la:.2f}:{lo:.2f}:{mo}", 7 * 86400, lambda: klima(la, lo, mo)))
+            if u.path == "/api/urlaub/vorhersage":
+                la, lo = float(qs["lat"][0]), float(qs["lon"][0])
+                return self.send(200, cached(f"vh:{la:.2f}:{lo:.2f}", 3600, lambda: vorhersage(la, lo)))
+            if u.path == "/api/urlaub/info":
+                with lock:
+                    routen = load_json(ROUTEN_FILE, {})
+                return self.send(200, {"routen": routen, "sprit_de": spritpreis_de(cfg),
+                                       "laender": LAENDER, "laender_stand": LAENDER_STAND, "laender_quelle": LAENDER_QUELLE})
+            if u.path == "/api/urlaub/gpx":
+                uid = (qs.get("id") or [""])[0]
+                fp = os.path.join(GPX_DIR, uid + ".gpx")
+                if not re.fullmatch(r"[\w-]{4,40}", uid) or not os.path.isfile(fp):
+                    return self.send(404, {"fehler": "keine Route"})
+                with open(fp, "rb") as f:
+                    return self.send(200, f.read(), "application/gpx+xml")
             if u.path == "/api/ping":
                 return self.send(200, {"ok": True, "version": VERSION})
             if u.path == "/api/config":
@@ -1050,6 +1358,22 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {"geraete": len(subs)})
             if u.path == "/api/push/test":
                 return self.send(200, {"gesendet": send_push("Dashboard", "Test: Push-Mitteilungen funktionieren.", "test")})
+            if u.path == "/api/urlaub/gpx":
+                return self.send(200, gpx_speichern(data.get("id"), data.get("name"), data.get("text") or ""))
+            if u.path == "/api/urlaub/gpx-loeschen":
+                uid = data.get("id") or ""
+                if re.fullmatch(r"[\w-]{4,40}", uid):
+                    with lock:
+                        r = load_json(ROUTEN_FILE, {})
+                        r.pop(uid, None)
+                        save_json(ROUTEN_FILE, r)
+                    try:
+                        os.remove(os.path.join(GPX_DIR, uid + ".gpx"))
+                    except OSError:
+                        pass
+                return self.send(200, {"ok": True})
+            if u.path == "/api/urlaub/pdf":
+                return self.send(200, make_pdf(str(data.get("titel") or "Urlaub")[:120], data.get("abschnitte") or []), "application/pdf")
             if u.path == "/api/termin":
                 return self.send(200, create_event(get_config(), data))
             if u.path == "/api/alamos/abgleich":
