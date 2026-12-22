@@ -275,7 +275,7 @@ function karte(u){
   else cd = `<div class="u-cd fertig"><small>abge-</small><b>✓</b><small>schlossen</small></div>`;
   const tags = [u.motorrad ? `🏍️ ${esc(u.motorrad)}` : "", ...(u.unterkunft || []).map(x => UNTERKUNFT[x]), u.klima ? ({warm: "☀️ warm", mild: "🌤️ mild", kalt: "🥶 kalt"})[u.klima] : "",
     (u.mitreisende || []).length ? `👥 ${u.mitreisende.map(p => esc(p.name)).join(", ")}` : ""].filter(Boolean);
-  const tabs = [["uebersicht", "Übersicht"], ["check", "Checkliste"], ["pack", "Packliste"], ["kosten", "Kosten"], ["route", "Route & Unterkünfte"]];
+  const tabs = [["uebersicht", "Übersicht"], ["check", "Checkliste"], ["pack", "Packliste (nur bei Bedarf, z. B. für dich selbst)"], ["kosten", "Kosten"], ["route", "Route & Unterkünfte"]];
   return `<div class="u-card">
     <div class="u-top"><div style="min-width:0"><div class="u-ziel">${flagge(u.cc)} ${esc(u.ziel)} <button class="ibtn" onclick="uBearbeiten('${u.id}')" title="Urlaub bearbeiten">✏️</button></div>
       <div class="muted small">${datum(u.von)} – ${datum(u.bis)}${u.bis.slice(0, 4)} · ${d} ${d === 1 ? "Tag" : "Tage"}</div>
@@ -714,13 +714,13 @@ function auswertenSpeichern(ev){
 }
 
 /* ---------------- Export / E-Mail ---------------- */
-const TEILE = [["uebersicht", "Übersicht (Ziel, Zeitraum, Mitreisende)"], ["check", "Checkliste"], ["pack", "Packliste"], ["kosten", "Kosten & Abrechnung"], ["buchungen", "Unterkünfte, Buchungen & Links"], ["route", "Route (GPX-Datei extra)"], ["belege", "Belege (Fotos als Anhang)"]];
+const TEILE = [["uebersicht", "Übersicht (Ziel, Zeitraum, Mitreisende)"], ["check", "Checkliste"], ["pack", "Packliste (nur bei Bedarf, z. B. für dich selbst)"], ["kosten", "Kosten & Abrechnung"], ["buchungen", "Unterkünfte, Buchungen & Links"], ["route", "Route (GPX-Datei extra)"], ["belege", "Belege (Fotos als Anhang)"]];
 window.uExport = id => {
   const u = U().find(x => x.id === id), ph = phase(u);
-  const vor = ph === "vor" ? ["uebersicht", "check", "pack", "buchungen", "route"] : ["kosten"];
+  const vor = ph === "vor" ? ["uebersicht", "check", "buchungen", "route"] : ["kosten"];  // Packliste nie vorgehakt – jeder packt anders
   $("#uxListe").innerHTML = TEILE.map(([k, n]) => `<label class="u-chk" style="display:flex"><input type="checkbox" value="${k}" ${vor.includes(k) ? "checked" : ""} ${k === "route" && !INFO.routen[id] ? "disabled" : ""}> ${n}${k === "route" && !INFO.routen[id] ? ' <span class="small muted">(keine Route)</span>' : ""}</label>`).join("");
   $("#uxForm").dataset.id = id;
-  $("#uxHint").textContent = ph === "vor" ? "Vor dem Urlaub: alles außer Kosten vorausgewählt." : "Im/nach dem Urlaub: nur die Kosten vorausgewählt.";
+  $("#uxHint").textContent = ph === "vor" ? "Vor dem Urlaub: alles außer Kosten und Packliste vorausgewählt." : "Im/nach dem Urlaub: nur die Kosten vorausgewählt.";
   $("#uxMailHint").textContent = MOBILE ? "Öffnet das Teilen-Fenster – dort Mail oder Gmail wählen, die Dateien hängen schon dran." : "Lädt die Dateien herunter und öffnet Gmail mit fertigem Entwurf – die Dateien aus dem Download-Ordner in die Mail ziehen.";
   $("#uxDlg").showModal();
 };
@@ -764,9 +764,11 @@ async function exportAusfuehren(ev){
   try {
     const files = await dateienBauen(u, teile);
     const betreff = `Urlaub ${u.ziel} – ${datum(u.von)} bis ${datum(u.bis)}${u.bis.slice(0, 4)}`;
-    const text = `Hallo zusammen,\n\nanbei die Infos zu unserem Urlaub nach ${u.ziel} (${datumJ(u.von)} bis ${datumJ(u.bis)}).\n` +
+    const mit = u.mitreisende || [];
+    const anrede = mit.length === 1 ? `Hallo ${(mit[0].name || "").trim().split(/\s+/)[0]},` : mit.length > 1 ? "Hallo zusammen," : "Hallo,";
+    const text = `${anrede}\n\nanbei die Infos zu unserem Urlaub nach ${u.ziel} (${datumJ(u.von)} bis ${datumJ(u.bis)}).\n` +
       ((u.check || []).some(c => c.wer && c.wer !== "ich") ? "\nWer übernimmt was:\n" + u.check.filter(c => c.wer && c.wer !== "ich" && !c.done).map(c => `- ${nameVon(u, c.wer)}: ${c.text}`).join("\n") + "\n" : "") +
-      (teile.includes("kosten") && (u.mitreisende || []).length && !u.ausgeglichen ? "\nAbrechnung:\n" + abrechnung(u).zahl.map(z => `- ${nameVon(u, z.von)} zahlt ${nameVon(u, z.an)} ${eur(z.betrag)}`).join("\n") + "\n" : "") + "\nViele Grüße\n";
+      (teile.includes("kosten") && (u.mitreisende || []).length && !u.ausgeglichen ? "\nAbrechnung:\n" + abrechnung(u).zahl.map(z => `- ${nameVon(u, z.von)} zahlt ${nameVon(u, z.an)} ${eur(z.betrag)}`).join("\n") + "\n" : "") + "\nBeste Grüße\nChrischi";
     const an = (u.mitreisende || []).map(p => p.email).filter(Boolean).join(",");
     if (wie === "mail" && MOBILE && navigator.canShare && navigator.canShare({files})) { await navigator.share({files, title: betreff, text}); }
     else if (wie === "mail") { herunterladen(files); window.open(`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(an)}&su=${encodeURIComponent(betreff)}&body=${encodeURIComponent(text)}`, "_blank", "noopener"); toast("Dateien heruntergeladen – bitte in die Mail ziehen"); }

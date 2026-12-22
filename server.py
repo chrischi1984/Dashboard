@@ -33,7 +33,7 @@ PORT = int(os.environ.get("PORT", "8090"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 VORRAT_URL = os.environ.get("VORRAT_URL", "http://127.0.0.1:8080")
 BLUTDRUCK_URL = os.environ.get("BLUTDRUCK_URL", "http://127.0.0.1:8000")
-VERSION = "V2.1"
+VERSION = "V2.2"
 UA = "Dashboard-Homeserver/1.0 (privat)"
 
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
@@ -205,7 +205,7 @@ def ical_time(value, params):
     return t, False
 
 
-def parse_events(ics, kalender, farbe):
+def parse_events(ics, kalender, farbe, href=""):
     events, cur = [], None
     for line in ical_unfold(ics):
         if line == "BEGIN:VEVENT":
@@ -228,6 +228,8 @@ def parse_events(ics, kalender, farbe):
                     cur["ganztags"] = allday
             elif name == "STATUS" and value.upper() == "CANCELLED":
                 cur["abgesagt"] = True
+            elif name in ("RRULE", "RECURRENCE-ID"):
+                cur["serie"] = True
     out = []
     for e in events:
         if e.get("abgesagt"):
@@ -238,6 +240,8 @@ def parse_events(ics, kalender, farbe):
             "start": e["start"].isoformat(timespec="minutes"),
             "ende": ende.isoformat(timespec="minutes"),
             "ganztags": e.get("ganztags", False), "kalender": kalender, "farbe": farbe,
+            "href": href, "serie": bool(e.get("serie") or "RRULE:" in ics),
+            "alamos": "/alamos-" in href,
         })
     return out
 
@@ -275,13 +279,13 @@ def caldav_calendars(cfg):
     return auth, kalender
 
 
-def fetch_calendar(cfg):
+def fetch_calendar(cfg, von=None, bis=None):
     if not cfg.get("apple_id") or not cfg.get("apple_pw"):
         return {"eingerichtet": False, "termine": []}
     auth, kalender = caldav_calendars(cfg)
     now = dt.datetime.now(dt.timezone.utc)
-    start = (now - dt.timedelta(days=1)).strftime("%Y%m%dT000000Z")
-    end = (now + dt.timedelta(days=400)).strftime("%Y%m%dT000000Z")  # gut ein Jahr voraus
+    start = (von or (now - dt.timedelta(days=1))).strftime("%Y%m%dT000000Z")
+    end = (bis or (now + dt.timedelta(days=400))).strftime("%Y%m%dT000000Z")  # Standard: gut ein Jahr voraus
     query = ('<c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">'
              f'<d:prop><c:calendar-data><c:expand start="{start}" end="{end}"/></c:calendar-data></d:prop>'
              '<c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT">'
@@ -297,9 +301,10 @@ def fetch_calendar(cfg):
             x = dav("REPORT", url, auth, query, "1")
         except urllib.error.HTTPError:
             continue
-        for cd in x.iter("{urn:ietf:params:xml:ns:caldav}calendar-data"):
-            if cd.text:
-                termine += parse_events(cd.text, name, farbe)
+        for resp in x.findall("d:response", NS):
+            cd = resp.find(".//c:calendar-data", NS)
+            if cd is not None and cd.text:
+                termine += parse_events(cd.text, name, farbe, urllib.parse.urljoin(url, resp.findtext("d:href", "", NS)))
     termine.sort(key=lambda e: (e["start"][:10], not e["ganztags"], e["start"]))
     # Doppelte (gleicher Titel/Start in mehreren Kalendern) entfernen
     seen, uniq = set(), []
@@ -333,6 +338,98 @@ def pick_calendar(kalender, wunsch, fallback_hint=""):
 
 def ical_escape(t):
     return (t or "").replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+
+
+def _icloud_href(href):
+    p = urllib.parse.urlparse(href or "")
+    if p.scheme != "https" or not (p.hostname or "").endswith("icloud.com"):
+        raise RuntimeError("Ungültiger Termin")
+    return href
+
+
+def _ical_fold(line):
+    out, b = [], line.encode("utf-8")
+    while len(b) > 74:
+        cut = 74
+        while cut > 0 and (b[cut] & 0xC0) == 0x80:  # nicht mitten in einem UTF-8-Zeichen trennen
+            cut -= 1
+        out.append(b[:cut].decode("utf-8"))
+        b = b" " + b[cut:]
+    out.append(b.decode("utf-8"))
+    return "\r\n".join(out)
+
+
+def _zeitzeilen(d):
+    tag = dt.date.fromisoformat(d["datum"])
+    if d.get("ganztags"):
+        return [f"DTSTART;VALUE=DATE:{tag:%Y%m%d}", f"DTEND;VALUE=DATE:{tag + dt.timedelta(days=1):%Y%m%d}"]
+    def utc(hhmm):
+        t = dt.datetime.combine(tag, dt.time(*map(int, hhmm.split(":"))))
+        t = t.replace(tzinfo=TZ) if TZ else t
+        return t.astimezone(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    von = d.get("von") or "09:00"
+    bis = d.get("bis") or (dt.datetime.strptime(von, "%H:%M") + dt.timedelta(hours=1)).strftime("%H:%M")
+    if bis <= von:
+        raise RuntimeError("Das Ende muss nach dem Beginn liegen")
+    return [f"DTSTART:{utc(von)}", f"DTEND:{utc(bis)}"]
+
+
+def update_event(cfg, d):
+    """Ändert Titel, Datum, Zeit und Ort eines bestehenden Termins. Alles andere (Erinnerungen, Notizen …) bleibt."""
+    href = _icloud_href(d.get("href"))
+    titel = (d.get("titel") or "").strip()
+    if not titel:
+        raise RuntimeError("Bitte einen Titel eingeben")
+    auth = caldav_auth(cfg)
+    req = urllib.request.Request(href, headers={"Authorization": auth, "User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=25) as r:
+        etag, ics = r.headers.get("ETag"), r.read().decode("utf-8")
+    if "\nRRULE:" in "\n" + ics or "RECURRENCE-ID" in ics:
+        raise RuntimeError("Serientermine bitte am iPhone ändern")
+    neu, im_event, in_alarm = [], False, False
+    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    for line in ical_unfold(ics):
+        name = line.split(":", 1)[0].split(";", 1)[0].upper()
+        if line == "BEGIN:VEVENT":
+            im_event = True
+            neu.append(line)
+            continue
+        if line == "BEGIN:VALARM":
+            in_alarm = True
+        if line == "END:VALARM":
+            in_alarm = False
+        if im_event and not in_alarm:
+            if name in ("DTSTART", "DTEND", "DURATION", "SUMMARY", "LOCATION", "DTSTAMP", "LAST-MODIFIED"):
+                continue
+            if name == "SEQUENCE":
+                try:
+                    line = f"SEQUENCE:{int(line.split(':', 1)[1]) + 1}"
+                except ValueError:
+                    continue
+            if line == "END:VEVENT":
+                neu += _zeitzeilen(d) + [f"SUMMARY:{ical_escape(titel)}", f"DTSTAMP:{stamp}", f"LAST-MODIFIED:{stamp}"]
+                if (d.get("ort") or "").strip():
+                    neu.append(f"LOCATION:{ical_escape(d['ort'].strip())}")
+                im_event = False
+        neu.append(line)
+    body = "\r\n".join(_ical_fold(l) for l in neu) + "\r\n"
+    req = urllib.request.Request(href, data=body.encode("utf-8"), method="PUT", headers={
+        "Authorization": auth, "User-Agent": UA, "Content-Type": "text/calendar; charset=utf-8", **({"If-Match": etag} if etag else {})})
+    with urllib.request.urlopen(req, timeout=25):
+        pass
+    cache.pop("kal", None)
+    [cache.pop(k, None) for k in list(cache) if str(k).startswith("kalb-")]
+    return {"ok": True}
+
+
+def delete_event(cfg, d):
+    href = _icloud_href(d.get("href"))
+    if d.get("serie"):
+        raise RuntimeError("Serientermine bitte am iPhone löschen")
+    caldav_write("DELETE", href, caldav_auth(cfg))
+    cache.pop("kal", None)
+    [cache.pop(k, None) for k in list(cache) if str(k).startswith("kalb-")]
+    return {"ok": True}
 
 
 def create_event(cfg, d):
@@ -1144,6 +1241,92 @@ def fetch_fuel(cfg):
     return {"eingerichtet": True, "sorte": sorte, "tankstellen": fav + rest}
 
 
+# ---------------- gettex-Kurse über onvista (wie im Finanztool) ----------------
+# 1) ISIN suchen: /instruments/query?searchValue=ISIN -> entityType + entityValue (wird gemerkt)
+# 2) /instruments/{entityType}/{entityValue}/snapshot -> quoteList mit allen Börsenplätzen; davon gettex:
+#    bid = Geldkurs (angezeigt), last = letzter Abschluss (Ersatz), previousLast = Vortagesschluss (für %)
+ONVISTA = "https://api.onvista.de/api/v1/instruments"
+GETTEX_FILE = os.path.join(DATA_DIR, "gettex.json")
+ISIN_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
+
+
+def _liste(x, *keys):
+    if isinstance(x, list):
+        return x
+    if isinstance(x, dict):
+        for k in keys:
+            if isinstance(x.get(k), list):
+                return x[k]
+            if isinstance(x.get(k), dict):
+                inner = _liste(x[k], "list")
+                if inner:
+                    return inner
+    return []
+
+
+def _zahl(d, *keys):
+    for k in keys:
+        v = d.get(k)
+        if isinstance(v, (int, float)) and v > 0:
+            return float(v)
+        if isinstance(v, str):
+            try:
+                f = float(v.replace(",", "."))
+                if f > 0:
+                    return f
+            except ValueError:
+                pass
+    return None
+
+
+def onvista_instrument(isin):
+    g = load_json(GETTEX_FILE, {})
+    treffer = (g.get("instrumente") or {}).get(isin)
+    if treffer:
+        return treffer
+    d = http_get_json(f"{ONVISTA}/query?searchValue={urllib.parse.quote(isin)}", timeout=15)
+    kand = _liste(d, "list", "instrumentList", "result")
+    x = next((k for k in kand if (k.get("isin") or "").upper() == isin), kand[0] if kand else None)
+    if not x or not x.get("entityType") or not x.get("entityValue"):
+        raise ValueError("ISIN bei onvista nicht gefunden")
+    treffer = {"typ": x["entityType"], "wert": str(x["entityValue"])}
+    g.setdefault("instrumente", {})[isin] = treffer
+    save_json(GETTEX_FILE, g)
+    return treffer
+
+
+def gettex_kurs(isin):
+    """gettex-Geldkurs (sonst letzter Abschluss) über onvista. Gibt None zurück, wenn gettex fehlt."""
+    ins = onvista_instrument(isin)
+    d = http_get_json(f"{ONVISTA}/{urllib.parse.quote(ins['typ'])}/{urllib.parse.quote(ins['wert'])}/snapshot", timeout=15)
+    for q in _liste(d.get("quoteList") if isinstance(d, dict) else None, "list"):
+        m = q.get("market") or {}
+        name = (m.get("name") if isinstance(m, dict) else str(m)) or ""
+        code = (m.get("codeExchange") if isinstance(m, dict) else "") or ""
+        if "gettex" not in name.lower() and code.upper() != "TRO":
+            continue
+        bid, last = _zahl(q, "bid", "bidPrice", "priceBid"), _zahl(q, "last", "price")
+        vortag = _zahl(q, "previousLast", "previousClose", "prevLast")
+        kurs = bid or last
+        if not kurs:
+            return None
+        return {"kurs": kurs, "art": "Geldkurs" if bid else "letzter Abschluss", "vortag": vortag,
+                "zeit": (q.get("datetimeBid") if bid else q.get("datetimeLast")) or "",
+                "waehrung": q.get("isoCurrency") or "EUR"}
+    return None
+
+
+def utc_zu_lokal(zeit):
+    """ISO-Zeit (mit Zeitzone oder in UTC) -> 'TT.MM. HH:MM' Ortszeit."""
+    try:
+        z = dt.datetime.fromisoformat(re.sub(r"\.\d+", "", str(zeit).strip()).replace("Z", "+00:00"))
+        if z.tzinfo is None:
+            z = z.replace(tzinfo=dt.timezone.utc)
+        return z.astimezone(TZ).strftime("%d.%m. %H:%M") if TZ else z.astimezone().strftime("%d.%m. %H:%M")
+    except Exception:
+        return ""
+
+
 _FX = {}
 
 
@@ -1167,7 +1350,29 @@ def eur_kurs(waehrung):
 def fetch_stocks(cfg):
     out = []
     for a in cfg.get("aktien", []):
-        name = a.get("name") or a["symbol"]
+        name = a.get("name") or a.get("symbol") or a.get("isin")
+        k = None
+        if a.get("isin"):
+            try:
+                k = gettex_kurs(a["isin"])
+            except Exception as e:
+                if not a.get("symbol"):
+                    out.append({"name": name, "symbol": a["isin"], "fehler": "gettex-Kurs nicht abrufbar (" + str(e)[:60] + ")"})
+                    continue
+        if k and k["waehrung"].upper() != "EUR":
+            try:
+                k["kurs"] *= eur_kurs(k["waehrung"])
+                k["vortag"] = k["vortag"] * eur_kurs(k["waehrung"]) if k.get("vortag") else None
+            except Exception:
+                k = None
+        if k:
+            out.append({"name": name, "symbol": a.get("symbol") or a["isin"], "isin": a["isin"], "kurs": k["kurs"], "waehrung": "EUR",
+                        "prozent": round((k["kurs"] - k["vortag"]) / k["vortag"] * 100, 2) if k.get("vortag") else None,
+                        "quelle": "gettex", "art": k["art"], "stand": utc_zu_lokal(k.get("zeit", ""))})
+            continue
+        if not a.get("symbol"):
+            out.append({"name": name, "symbol": a.get("isin", ""), "fehler": "bei gettex gerade kein Kurs"})
+            continue
         try:
             d = http_get_json("https://query1.finance.yahoo.com/v8/finance/chart/"
                               + urllib.parse.quote(a["symbol"]) + "?range=1d&interval=1d")
@@ -1512,6 +1717,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, cached("warn", 600, lambda: fetch_warnings(cfg), force))
             if u.path == "/api/kalender":
                 return self.send(200, cached("kal", 300, lambda: fetch_calendar(cfg), force))
+            if u.path == "/api/kalender/bereich":
+                von = dt.datetime.strptime(qs.get("von", [""])[0], "%Y-%m-%d")
+                bis = dt.datetime.strptime(qs.get("bis", [""])[0], "%Y-%m-%d")
+                if not (0 < (bis - von).days <= 120):
+                    return self.send(400, {"fehler": "Zeitraum höchstens 120 Tage"})
+                return self.send(200, cached(f"kalb-{von:%Y%m%d}-{bis:%Y%m%d}", 300, lambda: fetch_calendar(cfg, von, bis), force))
             if u.path == "/api/geburtstage":
                 return self.send(200, cached("geb", 6 * 3600, lambda: fetch_birthdays(cfg), force))
             if u.path == "/api/sprit":
@@ -1578,6 +1789,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, make_pdf(str(data.get("titel") or "Urlaub")[:120], data.get("abschnitte") or []), "application/pdf")
             if u.path == "/api/termin":
                 return self.send(200, create_event(get_config(), data))
+            if u.path == "/api/termin/aendern":
+                return self.send(200, update_event(get_config(), data))
+            if u.path == "/api/termin/loeschen":
+                return self.send(200, delete_event(get_config(), data))
             if u.path == "/api/alamos/abgleich":
                 st = sync_ics(get_config(), force=True)
                 return self.send(200 if not st.get("fehler") else 502,

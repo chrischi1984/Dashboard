@@ -109,6 +109,17 @@ a{color:var(--accent)}
 .wday h3{margin:0 0 4px;font-size:.95em;display:flex;gap:8px;align-items:baseline}
 .wday.today h3{color:var(--accent)}
 .ev{display:flex;gap:10px;align-items:flex-start;background:var(--tile2);border-radius:10px;padding:6px 10px;margin-bottom:4px;border-left:5px solid #3b82f6}
+.ev.klick{cursor:pointer}.ev.klick:hover{filter:brightness(.96)}
+.kal-kopf{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.kal-kopf b{font-size:1.15em;min-width:9em;text-align:center}
+.kal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin-top:8px}
+.kal-wt{font-size:.75em;color:var(--mute);text-align:center;font-weight:600}
+.kal-tag{background:var(--tile2);border-radius:8px;min-height:86px;padding:3px 4px;cursor:pointer;overflow:hidden;border:2px solid transparent}
+.kal-tag.anders{opacity:.45}.kal-tag.heute{border-color:#1d4ed8}.kal-tag.gewaehlt{background:#bfdbfe;border-color:#93c5fd}
+.kal-tag .nr{font-size:.8em;font-weight:700}.kal-chip{font-size:.72em;line-height:1.25;border-left:3px solid #3b82f6;padding:0 3px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:2px;background:rgba(255,255,255,.6)}
+.kal-mehr{font-size:.7em;color:var(--mute)}
+#kalDlg{width:min(1100px,96vw);max-width:none;max-height:92vh;overflow:auto}#kalDlg .dlg{max-height:none}
+@media (max-width:600px){.kal-tag{min-height:46px}.kal-chip{display:none}.kal-tag .punkte{display:flex;gap:2px;flex-wrap:wrap;margin-top:2px}.kal-tag .punkte i{width:6px;height:6px;border-radius:50%;display:block}}
+@media (min-width:601px){.kal-tag .punkte{display:none}}
 .ev .tm{min-width:5.6em;font-variant-numeric:tabular-nums;font-weight:600;font-size:.9em}
 .ev .o{font-size:.82em;color:var(--mute)}
 .ev.past{opacity:.5}
@@ -260,7 +271,7 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
 <div id="pool" hidden>
   <section class="tile" id="t-wetter"><h2>Wetter <span class="r small" id="wetterStand"></span></h2><div id="wetter"><span class="muted">Lade …</span></div></section>
   <section class="tile" id="t-moto"><h2>🏍️ Motorrad-Check</h2><div id="moto"><span class="muted">Lade …</span></div></section>
-  <section class="tile" id="t-woche"><h2>Termine – nächste 7 Tage <span class="r"><button class="btn" id="terminNeu" style="padding:3px 10px;margin-right:10px">+ Termin</button><button class="link small" id="kalNeu">jetzt abgleichen</button></span></h2><div id="woche"><span class="muted">Lade …</span></div></section>
+  <section class="tile" id="t-woche"><h2><button class="btn" id="kalBtn" style="padding:3px 12px" title="Ganzen Kalender öffnen">📅 Kalender</button> <span class="r"><button class="btn" id="terminNeu" style="padding:3px 10px;margin-right:10px">+ Termin</button><button class="link small" id="kalNeu">jetzt abgleichen</button></span></h2><div id="woche"><span class="muted">Lade …</span></div></section>
   <section class="tile" id="t-todos"><h2>To-dos <label class="r small" style="display:flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" id="zeigeErledigt" style="margin:0"> Erledigte anzeigen</label></h2><div id="todos"></div>
     <div class="hint" style="margin-top:6px">Teile für ein Projekt trägst du direkt beim To-do ein (▾ aufklappen). Für die Einkaufsliste rechts „🛒 Einkaufsliste“ wählen, für Wiederkehrendes wie „Vitamin D nehmen“ „🔁 regelmäßig“.</div>
     <form class="add" id="todoForm"><input id="todoIn" placeholder="Neues To-do oder Teil zum Kaufen …" autocomplete="off"><select id="todoPrio"><option value="hoch">vorrangig</option><option value="niedrig">nachrangig</option><option value="regel">🔁 regelmäßig</option><option value="teil">🛒 Einkaufsliste</option></select><button class="btn">+</button></form>
@@ -332,7 +343,7 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
     </fieldset>
     <fieldset><legend>Aktien</legend>
       <label>Adresse vom Finanzdashboard (für den Link in der Aktien-Kachel)</label><input name="finanz_url" inputmode="url" autocomplete="off" placeholder="https://homeserver….ts.net:…">
-      <label>Eine pro Zeile: Kürzel Name</label><textarea name="aktien" rows="3"></textarea>
+      <label>Eine pro Zeile: Kürzel ISIN Name – mit ISIN kommt der Kurs von gettex (wie bei Scalable), sonst von Yahoo</label><textarea name="aktien" rows="3" placeholder="BEI.DE DE0005200000 Beiersdorf"></textarea>
       <div class="hint">Kürzel wie bei Yahoo Finance, z. B. „BEI.DE Beiersdorf“.</div>
     </fieldset>
   </div>
@@ -342,17 +353,21 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
   <div class="dlg"><h3>📜 Versionsverlauf</h3><div id="verListe" style="max-height:65vh;overflow:auto"></div></div>
   <div class="foot"><button class="btn">Schließen</button></div>
 </form></dialog>
+<dialog id="kalDlg"><div class="dlg">
+  <div class="kal-kopf"><button class="btn ghost" id="kalZur" title="Voriger Monat">‹</button><b id="kalTitel"></b><button class="btn ghost" id="kalVor" title="Nächster Monat">›</button><button class="btn ghost" id="kalHeute">Heute</button><span style="flex:1"></span><button class="btn" id="kalPlus">+ Termin</button><button class="btn ghost" onclick="kalDlg.close()">Schließen</button></div>
+  <div id="kalGrid"></div><div id="kalTagListe" style="margin-top:10px"></div>
+</div></dialog>
 <dialog id="terminDlg"><form method="dialog" id="terminForm">
-  <div class="dlg"><h3>Neuer Termin</h3>
+  <div class="dlg"><h3 id="terminH">Neuer Termin</h3>
     <label>Titel</label><input name="titel" required autocomplete="off" placeholder="z. B. Z650 Inspektion">
     <div class="two"><div><label>Datum</label><input name="datum" type="date" required></div><div><label>Kalender</label><select name="kalender" id="terminKal"></select></div></div>
     <label style="display:flex;gap:8px;align-items:center;color:var(--ink);margin-top:10px"><input type="checkbox" name="ganztags" style="width:18px"> ganztägig</label>
     <div class="two" id="terminZeit"><div><label>von</label><input name="von" type="time" value="09:00"></div><div><label>bis</label><input name="bis" type="time" value="10:00"></div></div>
     <label>Ort (optional)</label><input name="ort" autocomplete="off">
-    <div class="two"><div><label>Erinnerung</label><select name="er1" class="erSel"></select></div><div><label>2. Erinnerung</label><select name="er2" class="erSel"></select></div></div>
-    <div class="hint">Der Termin landet direkt in deinem iPhone-Kalender.</div>
+    <div class="two" id="terminEr"><div><label>Erinnerung</label><select name="er1" class="erSel"></select></div><div><label>2. Erinnerung</label><select name="er2" class="erSel"></select></div></div>
+    <div class="hint" id="terminHint">Der Termin landet direkt in deinem iPhone-Kalender.</div>
   </div>
-  <div class="foot"><button class="btn sec2" value="cancel" formnovalidate>Abbrechen</button><button class="btn" value="save">Eintragen</button></div>
+  <div class="foot"><button class="btn sec2" value="loeschen" id="terminDel" formnovalidate style="margin-right:auto;color:#dc2626" hidden>Löschen</button><button class="btn sec2" value="cancel" formnovalidate>Abbrechen</button><button class="btn" value="save" id="terminSave">Eintragen</button></div>
 </form></dialog>
 <div class="toast" id="toast"></div>
 
@@ -604,7 +619,7 @@ async function loadCalendar(force){
         const s = parseLocal(t.start), e = parseLocal(t.ende);
         const past = !t.ganztags && e < now;
         const tm = t.ganztags ? "ganztägig" : (s.toDateString()===d.toDateString()? hm(s):"…")+(e>s && e.toDateString()===d.toDateString()?"–"+hm(e):"");
-        html += `<div class="ev ${past?"past":""}" style="border-left-color:${esc(t.farbe||"#3b82f6")}"><span class="tm">${tm}</span><div><div>${esc(t.titel)}</div>${t.ort?`<div class="o">📍 ${esc(t.ort)}</div>`:""}</div></div>`;
+        html += `<div class="ev ${past?"past":""} ${t.href?"klick":""}" ${t.href?`onclick="terminBearbeiten(${tReg(t)})" title="Termin ändern"`:""} style="border-left-color:${esc(t.farbe||"#3b82f6")}"><span class="tm">${tm}</span><div><div>${esc(t.titel)}</div>${t.ort?`<div class="o">📍 ${esc(t.ort)}</div>`:""}</div></div>`;
       });
       html += `</div>`;
     }
@@ -787,6 +802,12 @@ window.clearBought = () => save(s => { s.teile = s.teile.filter(p => p.done ? s.
 
 /* ---------------- Versionsverlauf ---------------- */
 const VERLAUF = [
+  ["V2.2", "22.12.2026", [
+    "Urlaubs-Export: Packliste ist nie mehr vorausgewählt, nur noch auf Wunsch",
+    "Aktien: mit ISIN in den Einstellungen kommt der gettex-Geldkurs über onvista (wie bei Scalable Capital und im Finanztool), sonst der letzte gettex-Abschluss, ohne ISIN weiter Yahoo",
+    "Termine ändern und löschen: Termin antippen (Serientermine und Alamos-Termine weiter am iPhone bzw. in Alamos)",
+    "Knopf „📅 Kalender“: ganzer iPhone-Kalender als Monatsansicht mit Blättern, Tagesliste, Termine anlegen und ändern",
+    "Export-Mail: bei einer Person „Hallo Vorname“, ab zwei „Hallo zusammen“, Gruß „Beste Grüße, Chrischi“"]],
   ["V2.1", "21.12.2026", [
     "Termine: Klick auf einen Tag (oder das + daneben) öffnet „Neuer Termin“ mit diesem Datum",
     "Neue Kategorie „🔁 Regelmäßig“ für wiederkehrende To-dos (stündlich 8–22 Uhr, täglich, wöchentlich, monatlich) mit Push zur eingestellten Zeit",
@@ -1050,7 +1071,7 @@ async function loadStocks(force){
   try {
     const j = await api("/api/aktien"+(force?"?neu":""));
     $("#aktien").innerHTML = j.aktien.length ? `<div class="lst">${j.aktien.map(a => a.fehler ? `<div class="it"><div class="n"><b>${esc(a.name)}</b><small>${esc(a.symbol)} · nicht abrufbar: ${esc(a.fehler)}</small></div></div>` :
-      `<div class="it"><div class="n"><b>${esc(a.name)}</b><small>${esc(a.symbol)}</small></div><span class="price" title="${a.orig_waehrung?`Börsenkurs ${a.orig_kurs.toLocaleString("de-DE",{maximumFractionDigits:4})} ${esc(a.orig_waehrung)}, umgerechnet in Euro`:""}">${kursFmt(a.kurs)} ${a.waehrung==="EUR"?"€":esc(a.waehrung)}</span><span class="${a.prozent>=0?"up":"down"}" style="min-width:4.5em;text-align:right;font-weight:600">${a.prozent==null?"":(a.prozent>=0?"▲ +":"▼ ")+a.prozent.toLocaleString("de-DE")+" %"}</span></div>`).join("")}</div>` : `<div class="muted small">Keine Aktien eingetragen.</div>`;
+      `<div class="it"><div class="n"><b>${esc(a.name)}</b><small>${esc(a.symbol)}${a.quelle==="gettex"?` · gettex ${a.art==="Geldkurs"?"Geld":"Abschluss"} ${esc(a.stand||"")}`:""}</small></div><span class="price" title="${a.quelle==="gettex"?`gettex ${esc(a.art||"")} (wie Scalable Capital), Stand ${esc(a.stand||"")} – bis zu 15 Min. verzögert`:a.orig_waehrung?`Börsenkurs ${a.orig_kurs.toLocaleString("de-DE",{maximumFractionDigits:4})} ${esc(a.orig_waehrung)}, umgerechnet in Euro`:""}">${kursFmt(a.kurs)} ${a.waehrung==="EUR"?"€":esc(a.waehrung)}</span><span class="${a.prozent>=0?"up":"down"}" style="min-width:4.5em;text-align:right;font-weight:600">${a.prozent==null?"":(a.prozent>=0?"▲ +":"▼ ")+a.prozent.toLocaleString("de-DE")+" %"}</span></div>`).join("")}</div>` : `<div class="muted small">Keine Aktien eingetragen.</div>`;
   } catch(e){ $("#aktien").innerHTML = `<div class="err">Aktien: ${esc(e.message)}</div>`; }
 }
 
@@ -1096,7 +1117,7 @@ window.openCfg = () => { pushStatus();
   $("#icsLoeschen").hidden = !CFG.ics_anzahl;
   f.elements.finanz_url.value = CFG.finanz_url || "";
   f.elements.motorraeder.value = (CFG.motorraeder||[]).map(b => b.name + (b.tuev ? " " + b.tuev.slice(5)+"/"+b.tuev.slice(0,4) : "")).join("\n");
-  f.elements.aktien.value = (CFG.aktien||[]).map(a => a.symbol+" "+(a.name||"")).join("\n");
+  f.elements.aktien.value = (CFG.aktien||[]).map(a => [a.symbol, a.isin, a.name].filter(Boolean).join(" ")).join("\n");
   $("#cfgVer").textContent = CFG.version || "";
   const kal = window.KAL || [];
   $("#kalListe").innerHTML = kal.length ? `<label>Angezeigte Kalender</label>` + kal.map(k => `<label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" name="kal" value="${esc(k.name)}" ${k.aus?"":"checked"} style="width:18px"> <span style="width:10px;height:10px;border-radius:50%;background:${esc(k.farbe)}"></span>${esc(k.name)}</label>`).join("") : "";
@@ -1113,7 +1134,12 @@ $("#cfgDlg").addEventListener("close", async () => {
     ics_links: f.elements.ics_links.value.trim(), ics_ziel: f.elements.ics_ziel.value, ics_intervall_tage: Number(f.elements.ics_intervall_tage.value),
     termin_kalender: f.elements.termin_kalender.value, finanz_url: f.elements.finanz_url.value.trim(),
     motorraeder: f.elements.motorraeder.value.split("\n").map(l=>l.trim()).filter(Boolean).map(l => { const m = /^(.*?)\s+(\d{1,2})[\/.](\d{2,4})$/.exec(l); if (!m) return {name:l, tuev:""}; const y = m[3].length===2 ? "20"+m[3] : m[3]; return {name:m[1].trim(), tuev:`${y}-${m[2].padStart(2,"0")}`}; }),
-    aktien: f.elements.aktien.value.split("\n").map(l => l.trim()).filter(Boolean).map(l => { const [symbol, ...n] = l.split(/\s+/); return {symbol: symbol.toUpperCase(), name: n.join(" ")}; }) };
+    aktien: f.elements.aktien.value.split("\n").map(l => l.trim()).filter(Boolean).map(l => {
+      const t = l.split(/\s+/), isIsin = x => /^[A-Za-z]{2}[A-Za-z0-9]{9}[0-9]$/.test(x||"");
+      const o = {};
+      if (isIsin(t[0])) { o.isin = t.shift().toUpperCase(); }
+      else { o.symbol = t.shift().toUpperCase(); if (isIsin(t[0])) o.isin = t.shift().toUpperCase(); }
+      o.name = t.join(" "); return o; }) };
   if (window.KAL?.length) data.kalender_aus = window.KAL.map(k=>k.name).filter(n => ![...f.querySelectorAll("input[name=kal]:checked")].some(c=>c.value===n));
   try { CFG = await api("/api/config", data); renderFinanzLink(); toast("Gespeichert"); clock(); refreshAll(true); } catch(e){ toast("Nicht gespeichert: "+e.message); }
 });
@@ -1137,8 +1163,28 @@ $("#icsJetzt").addEventListener("click", async () => {
 });
 window.terminAm = tag => terminOeffnen(tag);
 $("#terminNeu").addEventListener("click", () => terminOeffnen());
+const TREG = []; window.tReg = t => { TREG.push(t); return TREG.length - 1; };
+let terminEdit = null;
+window.terminBearbeiten = i => {
+  const t = TREG[i]; if (!t) return;
+  if (t.alamos) return toast("Kommt aus Alamos – bitte dort ändern, sonst überschreibt der Abgleich es wieder");
+  if (t.serie) return toast("Serientermin – bitte am iPhone ändern");
+  const f = $("#terminForm"); f.reset(); terminEdit = t;
+  const s = parseLocal(t.start), e = parseLocal(t.ende);
+  f.elements.titel.value = t.titel; f.elements.datum.value = t.start.slice(0,10); f.elements.ort.value = t.ort || "";
+  f.elements.ganztags.checked = !!t.ganztags; $("#terminZeit").hidden = !!t.ganztags;
+  f.elements.von.value = t.ganztags ? "09:00" : hm(s); f.elements.bis.value = t.ganztags ? "10:00" : (e.toDateString()===s.toDateString() ? hm(e) : "23:59");
+  $("#terminKal").innerHTML = `<option>${esc(t.kalender||"")}</option>`; $("#terminKal").disabled = true;
+  $("#terminEr").hidden = true; $("#terminDel").hidden = false;
+  $("#terminH").textContent = "Termin ändern"; $("#terminSave").textContent = "Speichern";
+  $("#terminHint").textContent = "Erinnerungen und Notizen am Termin bleiben, wie sie sind.";
+  $("#terminDlg").showModal();
+};
 function terminOeffnen(tag){
-  const f = $("#terminForm"); f.reset();
+  const f = $("#terminForm"); f.reset(); terminEdit = null;
+  $("#terminKal").disabled = false; $("#terminEr").hidden = false; $("#terminDel").hidden = true;
+  $("#terminH").textContent = "Neuer Termin"; $("#terminSave").textContent = "Eintragen";
+  $("#terminHint").textContent = "Der Termin landet direkt in deinem iPhone-Kalender.";
   f.elements.datum.value = tag || dkey(new Date());
   $("#terminKal").innerHTML = (window.KAL||[]).filter(k=>!k.aus).map(k => `<option ${k.name===CFG.termin_kalender?"selected":""}>${esc(k.name)}</option>`).join("") || "<option>Kalender</option>";
   $("#terminZeit").hidden = false; fillEr(false); $("#terminDlg").showModal(); f.elements.titel.focus();
@@ -1148,13 +1194,77 @@ const ER_GANZ = [["","Keine"],["PT9H","Am Tag (9:00)"],["-PT15H","1 Tag vorher (
 function fillEr(ganz){ document.querySelectorAll("#terminForm .erSel").forEach((s,i) => { const keep = s.value; s.innerHTML = (ganz?ER_GANZ:ER_ZEIT).map(([v,t]) => `<option value="${v}">${t}</option>`).join(""); s.value = (ganz?ER_GANZ:ER_ZEIT).some(o=>o[0]===keep) ? keep : ""; }); }
 $("#terminForm").elements.ganztags.addEventListener("change", e => { $("#terminZeit").hidden = e.target.checked; fillEr(e.target.checked); });
 $("#terminDlg").addEventListener("close", async () => {
-  if ($("#terminDlg").returnValue !== "save") return;
-  const f = $("#terminForm"), d = {titel:f.elements.titel.value, datum:f.elements.datum.value, ganztags:f.elements.ganztags.checked,
+  const rv = $("#terminDlg").returnValue, f = $("#terminForm");
+  if (rv === "loeschen" && terminEdit) {
+    const t = terminEdit;
+    if (!confirm(`„${t.titel}“ wirklich aus dem iPhone-Kalender löschen?`)) return;
+    try { await api("/api/termin/loeschen", {href:t.href}); toast("Termin gelöscht"); loadCalendar(true); if (kalDlg.open) kalLaden(true); }
+    catch(e){ toast("Nicht gelöscht: " + e.message); }
+    return;
+  }
+  if (rv !== "save") return;
+  if (terminEdit) {
+    const d = {href:terminEdit.href, titel:f.elements.titel.value, datum:f.elements.datum.value, ganztags:f.elements.ganztags.checked,
+      von:f.elements.von.value, bis:f.elements.bis.value, ort:f.elements.ort.value};
+    try { await api("/api/termin/aendern", d); toast("Termin geändert"); loadCalendar(true); if (kalDlg.open) kalLaden(true); }
+    catch(e){ toast("Nicht geändert: " + e.message); }
+    return;
+  }
+  const d = {titel:f.elements.titel.value, datum:f.elements.datum.value, ganztags:f.elements.ganztags.checked,
     von:f.elements.von.value, bis:f.elements.bis.value, ort:f.elements.ort.value, kalender:f.elements.kalender.value,
     erinnerungen:[f.elements.er1.value, f.elements.er2.value].filter(Boolean)};
-  try { const r = await api("/api/termin", d); toast("Termin eingetragen in „" + r.kalender + "“"); loadCalendar(true); }
+  try { const r = await api("/api/termin", d); toast("Termin eingetragen in „" + r.kalender + "“"); loadCalendar(true); if (kalDlg.open) kalLaden(true); }
   catch(e){ toast("Nicht eingetragen: " + e.message); }
 });
+
+/* ---------------- Kalender (Monatsansicht) ---------------- */
+let kalMonat = null, kalGew = null, kalDaten = [];
+function kalStart(){ const m = new Date(kalMonat.getFullYear(), kalMonat.getMonth(), 1); m.setDate(m.getDate() - ((m.getDay() + 6) % 7)); return m; }
+function kalProTag(){
+  const by = {};
+  kalDaten.forEach(t => { (by[t.start.slice(0,10)] ||= []).push(t);
+    if (t.ganztags){ let d = parseLocal(t.start.slice(0,10)); const e = parseLocal(t.ende.slice(0,10)); d.setDate(d.getDate()+1); while (d < e){ (by[dkey(d)] ||= []).push(t); d.setDate(d.getDate()+1); } } });
+  return by;
+}
+function kalExtras(d){
+  const key = dkey(d), ex = [], ft = {...feiertage(d.getFullYear())}[key];
+  if (ft) ex.push({titel:(["Heiligabend","Silvester"].includes(ft) ? "🎄 " : "🎉 ") + ft, start:key+"T00:00", ende:key+"T23:59", ganztags:true, farbe:"#dc2626"});
+  GEB.filter(g => g.monat === d.getMonth()+1 && g.tag === d.getDate()).forEach(g => ex.push({titel:`🎂 ${g.name}` + (g.jahr ? ` (${d.getFullYear()-g.jahr})` : ""), start:key+"T00:00", ende:key+"T23:59", ganztags:true, farbe:"#db2777"}));
+  return ex;
+}
+function kalRender(){
+  $("#kalTitel").textContent = MON[kalMonat.getMonth()] + " " + kalMonat.getFullYear();
+  const by = kalProTag(), s = kalStart(), heute = dkey(new Date());
+  let g = `<div class="kal-grid">${["Mo","Di","Mi","Do","Fr","Sa","So"].map(t => `<div class="kal-wt">${t}</div>`).join("")}`;
+  for (let i = 0; i < 42; i++){
+    const d = new Date(s.getFullYear(), s.getMonth(), s.getDate()+i), key = dkey(d);
+    const list = [...kalExtras(d), ...(by[key]||[]).sort((a,b) => (b.ganztags-a.ganztags) || a.start.localeCompare(b.start))];
+    g += `<div class="kal-tag ${d.getMonth()!==kalMonat.getMonth()?"anders":""} ${key===heute?"heute":""} ${key===kalGew?"gewaehlt":""}" onclick="kalWahl('${key}')" ondblclick="terminAm('${key}')">
+      <div class="nr">${d.getDate()}</div>
+      ${list.slice(0,3).map(t => `<div class="kal-chip" style="border-left-color:${esc(t.farbe||"#3b82f6")}" title="${esc(t.titel)}">${t.ganztags?"":hm(parseLocal(t.start))+" "}${esc(t.titel)}</div>`).join("")}
+      ${list.length>3?`<div class="kal-mehr">+${list.length-3} weitere</div>`:""}
+      <div class="punkte">${list.slice(0,6).map(t => `<i style="background:${esc(t.farbe||"#3b82f6")}"></i>`).join("")}</div></div>`;
+  }
+  $("#kalGrid").innerHTML = g + "</div>";
+  const d = parseLocal(kalGew), list = [...kalExtras(d), ...(by[kalGew]||[]).sort((a,b) => (b.ganztags-a.ganztags) || a.start.localeCompare(b.start))];
+  $("#kalTagListe").innerHTML = `<div class="sec">${TAGE_LANG[d.getDay()]}, ${d.getDate()}. ${MON[d.getMonth()]} ${d.getFullYear()}<button class="link small" style="margin-left:auto" onclick="terminAm('${kalGew}')">+ Termin an diesem Tag</button></div>`
+    + (list.map(t => { const a = parseLocal(t.start), e = parseLocal(t.ende);
+        const tm = t.ganztags ? "ganztägig" : hm(a) + (e > a ? "–" + hm(e) : "");
+        return `<div class="ev ${t.href?"klick":""}" ${t.href?`onclick="terminBearbeiten(${tReg(t)})" title="Termin ändern"`:""} style="border-left-color:${esc(t.farbe||"#3b82f6")}"><span class="tm">${tm}</span><div><div>${esc(t.titel)}</div>${t.ort?`<div class="o">📍 ${esc(t.ort)}</div>`:""}<div class="o">${esc(t.kalender||"")}${t.serie?" · Serie":""}${t.alamos?" · Alamos":""}</div></div></div>`; }).join("") || `<div class="empty">Keine Termine.</div>`);
+}
+async function kalLaden(force){
+  const s = kalStart(), e = new Date(s.getFullYear(), s.getMonth(), s.getDate()+43);
+  $("#kalGrid").style.opacity = .5;
+  try { const j = await api(`/api/kalender/bereich?von=${dkey(s)}&bis=${dkey(e)}${force?"&neu":""}`); kalDaten = j.termine || []; }
+  catch(err){ toast("Kalender: " + err.message); }
+  $("#kalGrid").style.opacity = 1; kalRender();
+}
+window.kalWahl = key => { kalGew = key; const d = parseLocal(key); if (d.getMonth() !== kalMonat.getMonth()) { kalMonat = new Date(d.getFullYear(), d.getMonth(), 1); kalLaden(); } else kalRender(); };
+$("#kalBtn").addEventListener("click", () => { const n = new Date(); kalMonat = new Date(n.getFullYear(), n.getMonth(), 1); kalGew = dkey(n); kalDaten = []; $("#kalDlg").showModal(); kalRender(); kalLaden(); });
+$("#kalZur").addEventListener("click", () => { kalMonat = new Date(kalMonat.getFullYear(), kalMonat.getMonth()-1, 1); kalGew = dkey(kalMonat); kalLaden(); });
+$("#kalVor").addEventListener("click", () => { kalMonat = new Date(kalMonat.getFullYear(), kalMonat.getMonth()+1, 1); kalGew = dkey(kalMonat); kalLaden(); });
+$("#kalHeute").addEventListener("click", () => { const n = new Date(); kalMonat = new Date(n.getFullYear(), n.getMonth(), 1); kalGew = dkey(n); kalLaden(); });
+$("#kalPlus").addEventListener("click", () => terminAm(kalGew));
 
 /* ---------------- Start ---------------- */
 function refreshAll(force){ loadWeather(force); loadWarnings(force); loadCalendar(force); loadFuel(force); loadStocks(force); loadState(); loadVorrat(force); loadBlutdruck(force); }
@@ -1197,6 +1307,8 @@ function demoApi(path, body){
   if (p === "/api/aktien") return ok({aktien:[{name:"Beiersdorf",symbol:"BEI.DE",kurs:118.45,waehrung:"EUR",prozent:0.84},{name:"Hensoldt",symbol:"HAG.DE",kurs:71.2,waehrung:"EUR",prozent:-1.37}]});
   if (p === "/api/geburtstage"){ const t = new Date(Date.now()+864e5); return ok({eingerichtet:true, geburtstage:[{name:"Max Mustermann", monat:t.getMonth()+1, tag:t.getDate(), jahr:1990}]}); }
   if (p === "/api/termin") return ok({ok:true, kalender: body.kalender || "Privat"});
+  if (p === "/api/termin/aendern" || p === "/api/termin/loeschen") return ok({ok:true});
+  if (p.startsWith("/api/kalender/bereich")) return ok(demoCal());
   if (p === "/api/alamos/abgleich") return ok({letzter: dkey(new Date())+"T"+hm(new Date()), neu:4, geaendert:0, geloescht:0, gesamt:12, fehler:null});
   if (p === "/api/vorrat") return ok({mhd:[{name:"Joghurt Natur",mhd:"",tage:-1},{name:"Milch 1,5 %",mhd:"",tage:1},{name:"Toastbrot",mhd:"",tage:3}], knapp:[{name:"Toilettenpapier",fehlt:2},{name:"Zahnpasta",fehlt:1},{name:"Kaffeekapseln",fehlt:3}]});
   if (p === "/api/blutdruck"){ const n = new Date(), f = h => { const d = new Date(n - h*36e5); return dkey(d)+"T"+pad(d.getHours())+":"+pad(d.getMinutes()); };
@@ -1206,7 +1318,7 @@ function demoApi(path, body){
   return Promise.reject(new Error("unbekannt"));
 }
 const DEMO_CFG = {ort:"Laßrönne", lat:53.392, lon:10.158, moto_min_temp:10, moto_max_boe:50, moto_max_regen_prob:40, sprit_sorte:"e5", sprit_radius:10, sprit_favoriten:["s5"], motorraeder:[{name:"CF Moto",tuev:"2026-12"},{name:"Z650",tuev:"2026-11"},{name:"Auto Mama",tuev:"2027-06"}],
-  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", radio_zuletzt:[{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"},{name:"NDR 2",url:"https://x.example/ndr2"},{name:"Radio Hamburg",url:"https://x.example/rhh"}], hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-abcd…/cal.ics","…/private-wxyz…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V2.1"};
+  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", radio_zuletzt:[{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"},{name:"NDR 2",url:"https://x.example/ndr2"},{name:"Radio Hamburg",url:"https://x.example/rhh"}], hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-abcd…/cal.ics","…/private-wxyz…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V2.2"};
 let DEMO_STATE = {rev:1, todos:[
   {id:"a1", titel:"Klingel draußen reparieren", prio:"hoch", done:false},
   {id:"a2", titel:"Kameras im Außenbereich montieren", prio:"hoch", done:false},
@@ -1245,11 +1357,11 @@ function demoCal(){
   const n = new Date(), at = (dd,h,m) => { const d = new Date(n.getFullYear(), n.getMonth(), n.getDate()+dd, h, m); return dkey(d)+"T"+pad(h)+":"+pad(m); };
   const day = dd => { const d = new Date(n.getFullYear(), n.getMonth(), n.getDate()+dd); return dkey(d)+"T00:00"; };
   return {eingerichtet:true, kalender:[{name:"Privat",farbe:"#3b82f6"},{name:"Feuerwehr",farbe:"#dc2626"},{name:"Müll",farbe:"#16a34a"}], termine:[
-    {titel:"Restmüll rausstellen", start:day(1), ende:day(2), ganztags:true, kalender:"Müll", farbe:"#16a34a", ort:""},
-    {titel:"Dienstabend Feuerwehr", start:at(1,19,30), ende:at(1,21,30), ganztags:false, kalender:"Feuerwehr", farbe:"#dc2626", ort:"Gerätehaus Laßrönne"},
-    {titel:"Weihnachtsessen", start:at(4,15,0), ende:at(4,20,0), ganztags:false, kalender:"Privat", farbe:"#3b82f6", ort:""},
+    {titel:"Restmüll rausstellen", start:day(1), ende:day(2), ganztags:true, kalender:"Müll", farbe:"#16a34a", ort:"", href:"https://x.icloud.com/m1.ics", serie:true},
+    {titel:"Dienstabend Feuerwehr", start:at(1,19,30), ende:at(1,21,30), ganztags:false, kalender:"Feuerwehr", farbe:"#dc2626", ort:"Gerätehaus Laßrönne", href:"https://x.icloud.com/alamos-1.ics", alamos:true},
+    {titel:"Weihnachtsessen", start:at(4,15,0), ende:at(4,20,0), ganztags:false, kalender:"Privat", farbe:"#3b82f6", ort:"", href:"https://x.icloud.com/w1.ics"},
     {titel:"Fastnachtsverein Sitzung", start:at(6,19,0), ende:at(6,21,0), ganztags:false, kalender:"Privat", farbe:"#3b82f6", ort:""},
-    {titel:"CF Moto Inspektion", start:at(3,9,0), ende:at(3,11,0), ganztags:false, kalender:"Privat", farbe:"#3b82f6", ort:"Werkstatt"},
+    {titel:"CF Moto Inspektion", start:at(3,9,0), ende:at(3,11,0), ganztags:false, kalender:"Privat", farbe:"#3b82f6", ort:"Werkstatt", href:"https://x.icloud.com/c1.ics"},
     {titel:"TÜV CF Moto", start:at(45,10,0), ende:at(45,11,0), ganztags:false, kalender:"Privat", farbe:"#3b82f6", ort:""},
     {titel:"Frühstück", start:at(0,8,0), ende:at(0,8,30), ganztags:false, kalender:"Privat", farbe:"#3b82f6", ort:""}]};
 }
