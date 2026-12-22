@@ -356,7 +356,7 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
   <div class="foot"><button class="btn">Schließen</button></div>
 </form></dialog>
 <dialog id="kalDlg"><div class="dlg">
-  <div class="kal-kopf"><button class="btn ghost" id="kalZur" title="Voriger Monat">‹</button><button type="button" class="kal-titel" id="kalTitel" title="Monat und Jahr wählen"></button><button class="btn ghost" id="kalVor" title="Nächster Monat">›</button><button class="btn ghost" id="kalHeute">Heute</button><span style="flex:1"></span><button class="btn" id="kalPlus">+ Termin</button><button class="btn ghost" onclick="kalDlg.close()">Schließen</button></div>
+  <div class="kal-kopf"><button class="btn ghost" id="kalZur" title="Voriger Monat">‹</button><button type="button" class="kal-titel" id="kalTitel" title="Monat und Jahr wählen"></button><button class="btn ghost" id="kalVor" title="Nächster Monat">›</button><button class="btn ghost" id="kalHeute">Heute</button><button class="btn ghost" id="kalNeuLaden" title="Neu vom iPhone-Kalender laden">⟳</button><span style="flex:1"></span><button class="btn" id="kalPlus">+ Termin</button><button class="btn ghost" onclick="kalDlg.close()">Schließen</button></div>
   <div id="kalWahlBox" class="kal-wahl" hidden></div><div id="kalGrid"></div><div id="kalTagListe" style="margin-top:10px"></div>
 </div></dialog>
 <dialog id="terminDlg"><form method="dialog" id="terminForm">
@@ -811,6 +811,9 @@ window.clearBought = () => save(s => { s.teile = s.teile.filter(p => p.done ? s.
 
 /* ---------------- Versionsverlauf ---------------- */
 const VERLAUF = [
+  ["V2.5", "23.12.2026", [
+    "Kalender: neue, geänderte und gelöschte Termine erscheinen sofort (und nach ein paar Sekunden nochmal frisch geladen) – vorher bis zu 5 Minuten Verzögerung in der Monatsansicht",
+    "Kalender: Knopf ⟳ zum Neuladen in der Monatsansicht; Termine werden höchstens 2 Minuten zwischengespeichert"]],
   ["V2.4", "22.12.2026", [
     "Termin anlegen/ändern: Enter-Taste speichert jetzt (vorher ging der Termin dabei ohne Meldung verloren)",
     "Kalender: zeigt beim Blättern erst „Lade …“ statt halber Monate, merkt sich geladene Monate und lädt die Nachbarmonate vor – Blättern geht dadurch sofort"]],
@@ -1180,6 +1183,10 @@ $("#icsJetzt").addEventListener("click", async () => {
 window.terminAm = tag => terminOeffnen(tag);
 $("#terminNeu").addEventListener("click", () => terminOeffnen());
 const TREG = []; window.tReg = t => { TREG.push(t); return TREG.length - 1; };
+function kalNachAenderung(){
+  const neu = () => { loadCalendar(true); Object.keys(KAL_CACHE).forEach(x => delete KAL_CACHE[x]); if (kalDlg.open) kalLaden(true); };
+  neu(); setTimeout(neu, 6000);   // iCloud liefert neue Termine manchmal erst nach ein paar Sekunden aus
+}
 let terminEdit = null;
 window.terminBearbeiten = i => {
   const t = TREG[i]; if (!t) return;
@@ -1216,7 +1223,7 @@ $("#terminDlg").addEventListener("close", async () => {
   if (rv === "loeschen" && terminEdit) {
     const t = terminEdit;
     if (!confirm(`„${t.titel}“ wirklich aus dem iPhone-Kalender löschen?`)) return;
-    try { await api("/api/termin/loeschen", {href:t.href}); toast("Termin gelöscht"); loadCalendar(true); if (kalDlg.open) kalLaden(true); }
+    try { await api("/api/termin/loeschen", {href:t.href}); toast("Termin gelöscht"); kalNachAenderung(); }
     catch(e){ toast("Nicht gelöscht: " + e.message); }
     return;
   }
@@ -1224,14 +1231,14 @@ $("#terminDlg").addEventListener("close", async () => {
   if (terminEdit) {
     const d = {href:terminEdit.href, titel:f.elements.titel.value, datum:f.elements.datum.value, ganztags:f.elements.ganztags.checked,
       von:f.elements.von.value, bis:f.elements.bis.value, ort:f.elements.ort.value};
-    try { await api("/api/termin/aendern", d); toast("Termin geändert"); loadCalendar(true); if (kalDlg.open) kalLaden(true); }
+    try { await api("/api/termin/aendern", d); toast("Termin geändert"); kalNachAenderung(); }
     catch(e){ toast("Nicht geändert: " + e.message); }
     return;
   }
   const d = {titel:f.elements.titel.value, datum:f.elements.datum.value, ganztags:f.elements.ganztags.checked,
     von:f.elements.von.value, bis:f.elements.bis.value, ort:f.elements.ort.value, kalender:f.elements.kalender.value,
     erinnerungen:[f.elements.er1.value, f.elements.er2.value].filter(Boolean)};
-  try { const r = await api("/api/termin", d); toast("Termin eingetragen in „" + r.kalender + "“"); loadCalendar(true); if (kalDlg.open) kalLaden(true); }
+  try { const r = await api("/api/termin", d); toast("Termin eingetragen in „" + r.kalender + "“"); kalNachAenderung(); }
   catch(e){ toast("Nicht eingetragen: " + e.message); }
 });
 
@@ -1278,7 +1285,7 @@ const KAL_CACHE = {}, KAL_LAUF = {}; let kalAnfrage = 0, kalLaedt = false;
 const kalBereich = m => { const s = new Date(m.getFullYear(), m.getMonth(), 1); s.setDate(s.getDate() - ((s.getDay() + 6) % 7)); const e = new Date(s.getFullYear(), s.getMonth(), s.getDate()+43); return [dkey(s), dkey(e)]; };
 async function kalHole(m, force){
   const [v, b] = kalBereich(m), k = v + "_" + b;
-  if (!force && KAL_CACHE[k] && Date.now() - KAL_CACHE[k].t < 5*60e3) return KAL_CACHE[k].d;
+  if (!force && KAL_CACHE[k] && Date.now() - KAL_CACHE[k].t < 2*60e3) return KAL_CACHE[k].d;
   if (!force && KAL_LAUF[k]) return KAL_LAUF[k];   // läuft schon (z. B. Vorladen) – nicht doppelt fragen
   KAL_LAUF[k] = api(`/api/kalender/bereich?von=${v}&bis=${b}${force?"&neu":""}`)
     .then(j => { KAL_CACHE[k] = {t: Date.now(), d: j.termine || []}; return KAL_CACHE[k].d; })
@@ -1303,6 +1310,7 @@ $("#kalZur").addEventListener("click", () => { kalMonat = new Date(kalMonat.getF
 $("#kalVor").addEventListener("click", () => { kalMonat = new Date(kalMonat.getFullYear(), kalMonat.getMonth()+1, 1); kalGew = dkey(kalMonat); kalLaden(); });
 $("#kalHeute").addEventListener("click", () => { const n = new Date(); kalMonat = new Date(n.getFullYear(), n.getMonth(), 1); kalGew = dkey(n); kalLaden(); });
 $("#kalPlus").addEventListener("click", () => terminAm(kalGew));
+$("#kalNeuLaden").addEventListener("click", () => { kalLaden(true); loadCalendar(true); });
 let kalWahlJahr = null;
 function kalWahlRender(){
   const n = new Date();
@@ -1365,7 +1373,7 @@ function demoApi(path, body){
   return Promise.reject(new Error("unbekannt"));
 }
 const DEMO_CFG = {ort:"Laßrönne", lat:53.392, lon:10.158, moto_min_temp:10, moto_max_boe:50, moto_max_regen_prob:40, sprit_sorte:"e5", sprit_radius:10, sprit_favoriten:["s5"], motorraeder:[{name:"CF Moto",tuev:"2026-12"},{name:"Z650",tuev:"2026-11"},{name:"Auto Mama",tuev:"2027-06"}],
-  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", radio_zuletzt:[{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"},{name:"NDR 2",url:"https://x.example/ndr2"},{name:"Radio Hamburg",url:"https://x.example/rhh"}], hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-abcd…/cal.ics","…/private-wxyz…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V2.4"};
+  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", radio_zuletzt:[{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"},{name:"NDR 2",url:"https://x.example/ndr2"},{name:"Radio Hamburg",url:"https://x.example/rhh"}], hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-abcd…/cal.ics","…/private-wxyz…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V2.5"};
 let DEMO_STATE = {rev:1, todos:[
   {id:"a1", titel:"Klingel draußen reparieren", prio:"hoch", done:false},
   {id:"a2", titel:"Kameras im Außenbereich montieren", prio:"hoch", done:false},

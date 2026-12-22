@@ -33,7 +33,7 @@ PORT = int(os.environ.get("PORT", "8090"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 VORRAT_URL = os.environ.get("VORRAT_URL", "http://127.0.0.1:8080")
 BLUTDRUCK_URL = os.environ.get("BLUTDRUCK_URL", "http://127.0.0.1:8000")
-VERSION = "V2.4"
+VERSION = "V2.5"
 UA = "Dashboard-Homeserver/1.0 (privat)"
 
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
@@ -467,6 +467,7 @@ def create_event(cfg, d):
            "END:VEVENT\r\nEND:VCALENDAR\r\n")
     caldav_write("PUT", url.rstrip("/") + "/" + uid.replace("@", "-") + ".ics", auth, ics)
     cache.pop("kal", None)
+    [cache.pop(k, None) for k in list(cache) if str(k).startswith("kalb-")]  # auch die Monatsansicht neu laden
     return {"ok": True, "kalender": name}
 
 
@@ -1722,7 +1723,7 @@ class Handler(BaseHTTPRequestHandler):
                 bis = dt.datetime.strptime(qs.get("bis", [""])[0], "%Y-%m-%d")
                 if not (0 < (bis - von).days <= 120):
                     return self.send(400, {"fehler": "Zeitraum höchstens 120 Tage"})
-                return self.send(200, cached(f"kalb-{von:%Y%m%d}-{bis:%Y%m%d}", 300, lambda: fetch_calendar(cfg, von, bis), force))
+                return self.send(200, cached(f"kalb-{von:%Y%m%d}-{bis:%Y%m%d}", 120, lambda: fetch_calendar(cfg, von, bis), force))
             if u.path == "/api/geburtstage":
                 return self.send(200, cached("geb", 6 * 3600, lambda: fetch_birthdays(cfg), force))
             if u.path == "/api/sprit":
