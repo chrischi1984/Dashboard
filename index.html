@@ -117,7 +117,9 @@ a{color:var(--accent)}
 .kal-tag.anders{opacity:.45}.kal-tag.heute{border-color:#1d4ed8}.kal-tag.gewaehlt{background:#bfdbfe;border-color:#93c5fd}
 .kal-tag .nr{font-size:.8em;font-weight:700}.kal-chip{font-size:.72em;line-height:1.25;border-left:3px solid #3b82f6;padding:0 3px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:2px;background:rgba(255,255,255,.6)}
 .kal-mehr{font-size:.7em;color:var(--mute)}
-#kalDlg{width:min(1100px,96vw);max-width:none;max-height:92vh;overflow:auto}#kalDlg .dlg{max-height:none}
+#kalDlg{width:min(1100px,96vw);max-width:none;max-height:94vh;overflow:auto;margin:3vh auto auto}#kalTagListe{min-height:290px}
+.kal-titel{font:inherit;font-weight:700;font-size:1.15em;min-width:9em;background:none;border:0;border-radius:8px;padding:4px 8px;cursor:pointer;color:var(--ink)}.kal-titel:hover{background:#dbeafe}.kal-titel::after{content:" ▾";font-size:.7em;color:var(--mute)}
+.kal-wahl{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px;margin-top:8px;max-width:360px}.kal-wahl .jahr{display:flex;align-items:center;justify-content:space-between;font-weight:700;margin-bottom:8px}.kal-wahl .mon{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.kal-wahl .mon button{padding:8px 0;border-radius:8px;border:1px solid var(--line);background:var(--tile2);font:inherit;cursor:pointer}.kal-wahl .mon button.akt{background:#1d4ed8;color:#fff;border-color:#1d4ed8}.kal-wahl .mon button.heute{border-color:#1d4ed8}#kalDlg .dlg{max-height:none}
 @media (max-width:600px){.kal-tag{min-height:46px}.kal-chip{display:none}.kal-tag .punkte{display:flex;gap:2px;flex-wrap:wrap;margin-top:2px}.kal-tag .punkte i{width:6px;height:6px;border-radius:50%;display:block}}
 @media (min-width:601px){.kal-tag .punkte{display:none}}
 .ev .tm{min-width:5.6em;font-variant-numeric:tabular-nums;font-weight:600;font-size:.9em}
@@ -354,8 +356,8 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
   <div class="foot"><button class="btn">Schließen</button></div>
 </form></dialog>
 <dialog id="kalDlg"><div class="dlg">
-  <div class="kal-kopf"><button class="btn ghost" id="kalZur" title="Voriger Monat">‹</button><b id="kalTitel"></b><button class="btn ghost" id="kalVor" title="Nächster Monat">›</button><button class="btn ghost" id="kalHeute">Heute</button><span style="flex:1"></span><button class="btn" id="kalPlus">+ Termin</button><button class="btn ghost" onclick="kalDlg.close()">Schließen</button></div>
-  <div id="kalGrid"></div><div id="kalTagListe" style="margin-top:10px"></div>
+  <div class="kal-kopf"><button class="btn ghost" id="kalZur" title="Voriger Monat">‹</button><button type="button" class="kal-titel" id="kalTitel" title="Monat und Jahr wählen"></button><button class="btn ghost" id="kalVor" title="Nächster Monat">›</button><button class="btn ghost" id="kalHeute">Heute</button><span style="flex:1"></span><button class="btn" id="kalPlus">+ Termin</button><button class="btn ghost" onclick="kalDlg.close()">Schließen</button></div>
+  <div id="kalWahlBox" class="kal-wahl" hidden></div><div id="kalGrid"></div><div id="kalTagListe" style="margin-top:10px"></div>
 </div></dialog>
 <dialog id="terminDlg"><form method="dialog" id="terminForm">
   <div class="dlg"><h3 id="terminH">Neuer Termin</h3>
@@ -560,12 +562,12 @@ function bikesHtml(){
   const evs = window.TERMINE || [];
   return `<div class="bikes"><div class="bikes-h">Fahrzeuge</div>` + bikes.map((b,bi) => {
     const tv = tuevInfo(b.tuev);
-    const todos = STATE.todos.filter(t => fzVon(t).includes(b.name) && !t.done && (t.prio !== "regel" || regelFaellig(t)) && !istKuenftig(t));
+    const todos = STATE.todos.filter(t => fzVon(t).includes(b.name) && !t.done && !(t.fz_erledigt||[]).includes(b.name) && (t.prio !== "regel" || regelFaellig(t)) && !istKuenftig(t));
     const nm = b.name.toLowerCase(), first = nm.split(/\s+/)[0];
     const now = new Date(); const termine = evs.filter(e => { const t = e.titel.toLowerCase(); return parseLocal(e.ende) >= now && (t.includes(nm) || (first.length > 2 && t.includes(first))); }).slice(0, 3);
     return `<div class="bike"><div class="top">🏍️ ${esc(b.name)}<button class="link small" style="margin-left:8px" onclick="belegNeu({art:'tanken',motorrad:'${esc(b.name)}'})" title="Tankbeleg erfassen">⛽ Tanken</button><span class="tuev ${tv.c}">${tv.t}</span></div>${window.tankInfo ? tankInfo(b.name) : ""}
       ${termine.map(e => { const d = parseLocal(e.start); return `<div class="it">📅<span>${esc(e.titel)}</span><span class="small muted" style="flex:0 0 auto;white-space:nowrap">${TAGE[d.getDay()]} ${d.getDate()}.${(d-new Date())>7*864e5 ? (d.getMonth()+1)+"."+(d.getFullYear()!==new Date().getFullYear()?String(d.getFullYear()).slice(2):"") : ""}${e.ganztags?"":" "+hm(d)}</span></div>`; }).join("")}
-      ${todos.map(t => `<div class="it"><input type="checkbox" onchange="${t.prio==="regel"?"regelAbhaken":"toggleTodo"}('${t.id}')"><span>${t.prio==="regel"?"🔁 ":""}${esc(t.titel)}</span>${partsOf(t.id).some(p=>!p.done)?'<span class="badge open" style="flex:0">Teile fehlen</span>':""}</div>`).join("")}
+      ${todos.map(t => `<div class="it"><input type="checkbox" onchange="${t.prio==="regel"?`regelAbhaken('${t.id}')`:`fzAbhaken('${t.id}','${esc(b.name)}')`}"><span>${t.prio==="regel"?"🔁 ":""}${esc(t.titel)}${fzVon(t).length>1 && t.prio!=="regel"?` <span class="small muted">(${fzVon(t).length - (t.fz_erledigt||[]).length} von ${fzVon(t).length} offen)</span>`:""}</span>${partsOf(t.id).some(p=>!p.done)?'<span class="badge open" style="flex:0">Teile fehlen</span>':""}</div>`).join("")}
       ${!todos.length && !termine.length ? '<div class="empty">Nichts offen.</div>' : ""}
       <form class="add" onsubmit="addBikeTodo(event,${bi})"><input placeholder="To-do für ${esc(b.name)} …" autocomplete="off"><button class="btn">+</button></form></div>`;
   }).join("") + `</div>`;
@@ -680,12 +682,12 @@ function todoHtml(t){
   const ps = partsOf(t.id), openN = ps.filter(p=>!p.done).length;
   const isOpen = open.has(t.id);
   return `<div class="todo ${t.done?"done":""}"><div class="row"><input type="checkbox" ${t.done?"checked":""} onchange="toggleTodo('${t.id}')">
-    ${bearb==="t:"+t.id ? editFeld("t",t,t.titel) : `<span class="ttl" onclick="toggleOpen('${t.id}')">${fzVon(t).length?`<span title="${esc(fzVon(t).join(", "))}">🏍️${fzVon(t).length>1?`<sup>${fzVon(t).length}</sup>`:""} </span>`:""}${esc(t.titel)}${t.quelle==="finanz" && CFG?.finanz_url ? ` <a class="small" href="${esc(CFG.finanz_url.replace(/\/+$/,"") + (t.link||""))}" target="${MOBILE?"_self":"finanzen"}" rel="noopener" onclick="event.stopPropagation()" title="Im Finanztool öffnen">↗ Finanztool</a>` : ""}${!t.done && istKuenftig(t) ? `<small class="muted" style="display:block">ab ${erZeit(abZeit(t))}</small>` : ""}</span>`}
+    ${bearb==="t:"+t.id ? editFeld("t",t,t.titel) : `<span class="ttl" onclick="toggleOpen('${t.id}')">${fzVon(t).length?`<span title="${esc(fzVon(t).map(x => x + ((t.fz_erledigt||[]).includes(x) ? " ✓" : "")).join(", "))}">🏍️${fzVon(t).length>1?`<sup>${(t.fz_erledigt||[]).length ? (t.fz_erledigt||[]).length+"/" : ""}${fzVon(t).length}</sup>`:""} </span>`:""}${esc(t.titel)}${t.quelle==="finanz" && CFG?.finanz_url ? ` <a class="small" href="${esc(CFG.finanz_url.replace(/\/+$/,"") + (t.link||""))}" target="${MOBILE?"_self":"finanzen"}" rel="noopener" onclick="event.stopPropagation()" title="Im Finanztool öffnen">↗ Finanztool</a>` : ""}${!t.done && istKuenftig(t) ? `<small class="muted" style="display:block">ab ${erZeit(abZeit(t))}</small>` : ""}</span>`}
     ${ps.length?`<span class="badge ${openN?"open":""}" onclick="toggleOpen('${t.id}')">${openN?openN+" Teil"+(openN>1?"e":"")+" fehlt":"Teile ✓"}</span>`:""}
     <button class="ibtn" onclick="toggleOpen('${t.id}')" title="${isOpen?"Zuklappen":"Aufklappen: Teile und Fahrzeug"}">${isOpen?"▴":"▾"}</button>${t.quelle==="finanz"?"":editBtn("t",t)}${erBtn("t",t)}
     <button class="ibtn" onclick="movePrio('${t.id}')" title="${t.prio==="hoch"?"nach nachrangig":"nach vorrangig"}">${t.prio==="hoch"?"↓":"↑"}</button>
     <button class="ibtn" onclick="delTodo('${t.id}')" title="Löschen">✕</button></div>${erBlock("t",t)}
-    ${isOpen?`<div class="parts">${(CFG.motorraeder||[]).length?`<div class="part"><span class="small muted">Fahrzeuge:</span><span class="fzwahl">${CFG.motorraeder.map(b=>`<label class="u-chk"><input type="checkbox" ${fzVon(t).includes(b.name)?"checked":""} onchange="setBike('${t.id}','${esc(b.name)}',this.checked)"> ${esc(b.name)}</label>`).join("")}</span></div>`:""}${ps.map(partRow).join("")||'<div class="empty">Noch keine Teile.</div>'}
+    ${isOpen?`<div class="parts">${(CFG.motorraeder||[]).length?`<div class="part"><span class="small muted">Fahrzeuge:</span><span class="fzwahl">${CFG.motorraeder.map(b=>`<label class="u-chk"><input type="checkbox" ${fzVon(t).includes(b.name)?"checked":""} onchange="setBike('${t.id}','${esc(b.name)}',this.checked)"> ${esc(b.name)}${(t.fz_erledigt||[]).includes(b.name)?' <span class="small" style="color:#16a34a">✓ erledigt</span>':""}</label>`).join("")}</span></div>`:""}${ps.map(partRow).join("")||'<div class="empty">Noch keine Teile.</div>'}
       <form class="add" onsubmit="addPart(event,'${t.id}')"><input placeholder="Teil hinzufügen …" autocomplete="off"><button class="btn">+</button></form></div>`:""}</div>`;
 }
 /* Regelmäßige To-dos (ersetzen wiederkehrende iPhone-Erinnerungen) */
@@ -742,7 +744,7 @@ function regelHtml(t){
       <select onchange="setWdh('${t.id}','art',this.value)">${Object.entries(WDH).map(([k,v])=>`<option value="${k}" ${w.art===k?"selected":""}>${v}</option>`).join("")}</select>
       <span class="small muted">${w.art==="stuendlich"?"zur Minute":"um"}</span><input type="time" value="${w.zeit||"09:00"}" onchange="setWdh('${t.id}','zeit',this.value)">
       ${w.art==="woechentlich"||w.art==="monatlich"?`<span class="small muted">${w.start ? (w.art==="woechentlich" ? "jeden "+TAGE_LANG[new Date(w.start+"T12:00").getDay()] : "jeden "+new Date(w.start+"T12:00").getDate()+".")+", ab" : "ab"}</span><input type="date" value="${w.start||""}" onchange="setWdh('${t.id}','start',this.value)" title="${w.art==="woechentlich"?"Der Wochentag dieses Datums zählt":"Der Tag im Monat dieses Datums zählt"}">`:""}</div>
-      ${(CFG.motorraeder||[]).length?`<div class="part"><span class="small muted">Fahrzeuge:</span><span class="fzwahl">${CFG.motorraeder.map(b=>`<label class="u-chk"><input type="checkbox" ${fzVon(t).includes(b.name)?"checked":""} onchange="setBike('${t.id}','${esc(b.name)}',this.checked)"> ${esc(b.name)}</label>`).join("")}</span></div>`:""}${ps.map(partRow).join("")}
+      ${(CFG.motorraeder||[]).length?`<div class="part"><span class="small muted">Fahrzeuge:</span><span class="fzwahl">${CFG.motorraeder.map(b=>`<label class="u-chk"><input type="checkbox" ${fzVon(t).includes(b.name)?"checked":""} onchange="setBike('${t.id}','${esc(b.name)}',this.checked)"> ${esc(b.name)}${(t.fz_erledigt||[]).includes(b.name)?' <span class="small" style="color:#16a34a">✓ erledigt</span>':""}</label>`).join("")}</span></div>`:""}${ps.map(partRow).join("")}
       <form class="add" onsubmit="addPart(event,'${t.id}')"><input placeholder="Teil hinzufügen …" autocomplete="off"><button class="btn">+</button></form></div>`:""}</div>`;
 }
 
@@ -777,9 +779,16 @@ function renderTodos(){
 }
 window.setBike = (id, b, an) => save(s => { const t = s.todos.find(x=>x.id===id); if (!t) return;
   const l = new Set(fzVon(t)); an ? l.add(b) : l.delete(b);
-  t.fahrzeuge = [...l]; delete t.motorrad; });
+  t.fahrzeuge = [...l]; delete t.motorrad;
+  if (t.fz_erledigt) { t.fz_erledigt = t.fz_erledigt.filter(x => l.has(x)); if (!an && t.fahrzeuge.length && t.fahrzeuge.every(x => t.fz_erledigt.includes(x))) t.done = true; } });
 window.toggleOpen = id => { open.has(id)?open.delete(id):open.add(id); renderTodos(); };
-window.toggleTodo = id => save(s => { const t = s.todos.find(x=>x.id===id); if(t) t.done = !t.done; });
+window.toggleTodo = id => save(s => { const t = s.todos.find(x=>x.id===id); if(t){ t.done = !t.done; if (!t.done) delete t.fz_erledigt; } });
+/* Mehrere Fahrzeuge: beim einzelnen Fahrzeug abhaken – ganz erledigt erst, wenn alle Fahrzeuge durch sind */
+window.fzAbhaken = (id, fz) => save(s => { const t = s.todos.find(x=>x.id===id); if (!t) return;
+  const alle = fzVon(t); if (alle.length < 2) { t.done = true; return; }
+  const e = new Set(t.fz_erledigt || []); e.add(fz); t.fz_erledigt = [...e].filter(x => alle.includes(x));
+  if (alle.every(x => e.has(x))) t.done = true;
+  else toast(`✓ ${fz} erledigt – noch offen: ${alle.filter(x => !e.has(x)).join(", ")}`); });
 window.movePrio = id => save(s => { const t = s.todos.find(x=>x.id===id); if(t) t.prio = t.prio==="hoch"?"niedrig":"hoch"; });
 window.delTodo = id => { const t = STATE.todos.find(x=>x.id===id); const n = partsOf(id).length; if (!confirm(`„${t.titel}“ löschen?`+(n?`\nDie ${n} Teile wandern nach „Ohne Projekt“.`:""))) return; save(s => { s.todos = s.todos.filter(x=>x.id!==id); s.teile.forEach(p => { if (p.todo===id) p.todo=null; }); }); };
 window.clearDone = () => save(s => { const ids = new Set(s.todos.filter(t=>t.done).map(t=>t.id)); s.todos = s.todos.filter(t=>!t.done); s.teile.forEach(p=>{ if(ids.has(p.todo)) p.todo=null; }); });
@@ -802,6 +811,10 @@ window.clearBought = () => save(s => { s.teile = s.teile.filter(p => p.done ? s.
 
 /* ---------------- Versionsverlauf ---------------- */
 const VERLAUF = [
+  ["V2.3", "22.12.2026", [
+    "Kalender: feste Fenstergröße (Platz für 4 Termine am gewählten Tag), springt beim Blättern nicht mehr",
+    "Kalender: Klick auf Monat und Jahr öffnet eine Auswahl zum direkten Springen",
+    "To-dos mit mehreren Fahrzeugen: beim Fahrzeug einzeln abhaken, ganz erledigt erst, wenn alle Fahrzeuge durch sind"]],
   ["V2.2", "22.12.2026", [
     "Urlaubs-Export: Packliste ist nie mehr vorausgewählt, nur noch auf Wunsch",
     "Aktien: mit ISIN in den Einstellungen kommt der gettex-Geldkurs über onvista (wie bei Scalable Capital und im Finanztool), sonst der letzte gettex-Abschluss, ohne ISIN weiter Yahoo",
@@ -1260,11 +1273,20 @@ async function kalLaden(force){
   $("#kalGrid").style.opacity = 1; kalRender();
 }
 window.kalWahl = key => { kalGew = key; const d = parseLocal(key); if (d.getMonth() !== kalMonat.getMonth()) { kalMonat = new Date(d.getFullYear(), d.getMonth(), 1); kalLaden(); } else kalRender(); };
-$("#kalBtn").addEventListener("click", () => { const n = new Date(); kalMonat = new Date(n.getFullYear(), n.getMonth(), 1); kalGew = dkey(n); kalDaten = []; $("#kalDlg").showModal(); kalRender(); kalLaden(); });
+$("#kalBtn").addEventListener("click", () => { $("#kalWahlBox").hidden = true; const n = new Date(); kalMonat = new Date(n.getFullYear(), n.getMonth(), 1); kalGew = dkey(n); kalDaten = []; $("#kalDlg").showModal(); kalRender(); kalLaden(); });
 $("#kalZur").addEventListener("click", () => { kalMonat = new Date(kalMonat.getFullYear(), kalMonat.getMonth()-1, 1); kalGew = dkey(kalMonat); kalLaden(); });
 $("#kalVor").addEventListener("click", () => { kalMonat = new Date(kalMonat.getFullYear(), kalMonat.getMonth()+1, 1); kalGew = dkey(kalMonat); kalLaden(); });
 $("#kalHeute").addEventListener("click", () => { const n = new Date(); kalMonat = new Date(n.getFullYear(), n.getMonth(), 1); kalGew = dkey(n); kalLaden(); });
 $("#kalPlus").addEventListener("click", () => terminAm(kalGew));
+let kalWahlJahr = null;
+function kalWahlRender(){
+  const n = new Date();
+  $("#kalWahlBox").innerHTML = `<div class="jahr"><button type="button" class="btn ghost" onclick="kalWahlJahrPlus(-1)">‹</button><span>${kalWahlJahr}</span><button type="button" class="btn ghost" onclick="kalWahlJahrPlus(1)">›</button></div>
+    <div class="mon">${MON.map((m,i) => `<button type="button" class="${i===kalMonat.getMonth() && kalWahlJahr===kalMonat.getFullYear()?"akt":""} ${i===n.getMonth() && kalWahlJahr===n.getFullYear()?"heute":""}" onclick="kalSpringe(${i})">${m.slice(0,3)}</button>`).join("")}</div>`;
+}
+window.kalWahlJahrPlus = d => { kalWahlJahr += d; kalWahlRender(); };
+window.kalSpringe = m => { kalMonat = new Date(kalWahlJahr, m, 1); kalGew = dkey(kalMonat); $("#kalWahlBox").hidden = true; kalLaden(); };
+$("#kalTitel").addEventListener("click", () => { const b = $("#kalWahlBox"); if (b.hidden) { kalWahlJahr = kalMonat.getFullYear(); kalWahlRender(); b.hidden = false; } else b.hidden = true; });
 
 /* ---------------- Start ---------------- */
 function refreshAll(force){ loadWeather(force); loadWarnings(force); loadCalendar(force); loadFuel(force); loadStocks(force); loadState(); loadVorrat(force); loadBlutdruck(force); }
@@ -1318,7 +1340,7 @@ function demoApi(path, body){
   return Promise.reject(new Error("unbekannt"));
 }
 const DEMO_CFG = {ort:"Laßrönne", lat:53.392, lon:10.158, moto_min_temp:10, moto_max_boe:50, moto_max_regen_prob:40, sprit_sorte:"e5", sprit_radius:10, sprit_favoriten:["s5"], motorraeder:[{name:"CF Moto",tuev:"2026-12"},{name:"Z650",tuev:"2026-11"},{name:"Auto Mama",tuev:"2027-06"}],
-  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", radio_zuletzt:[{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"},{name:"NDR 2",url:"https://x.example/ndr2"},{name:"Radio Hamburg",url:"https://x.example/rhh"}], hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-abcd…/cal.ics","…/private-wxyz…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V2.2"};
+  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", radio_zuletzt:[{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"},{name:"NDR 2",url:"https://x.example/ndr2"},{name:"Radio Hamburg",url:"https://x.example/rhh"}], hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-abcd…/cal.ics","…/private-wxyz…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V2.3"};
 let DEMO_STATE = {rev:1, todos:[
   {id:"a1", titel:"Klingel draußen reparieren", prio:"hoch", done:false},
   {id:"a2", titel:"Kameras im Außenbereich montieren", prio:"hoch", done:false},
