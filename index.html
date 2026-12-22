@@ -811,6 +811,9 @@ window.clearBought = () => save(s => { s.teile = s.teile.filter(p => p.done ? s.
 
 /* ---------------- Versionsverlauf ---------------- */
 const VERLAUF = [
+  ["V2.4", "22.12.2026", [
+    "Termin anlegen/ändern: Enter-Taste speichert jetzt (vorher ging der Termin dabei ohne Meldung verloren)",
+    "Kalender: zeigt beim Blättern erst „Lade …“ statt halber Monate, merkt sich geladene Monate und lädt die Nachbarmonate vor – Blättern geht dadurch sofort"]],
   ["V2.3", "22.12.2026", [
     "Kalender: feste Fenstergröße (Platz für 4 Termine am gewählten Tag), springt beim Blättern nicht mehr",
     "Kalender: Klick auf Monat und Jahr öffnet eine Auswahl zum direkten Springen",
@@ -1205,6 +1208,8 @@ function terminOeffnen(tag){
 const ER_ZEIT = [["","Keine"],["PT0S","Zum Zeitpunkt"],["-PT5M","5 Minuten vorher"],["-PT15M","15 Minuten vorher"],["-PT30M","30 Minuten vorher"],["-PT1H","1 Stunde vorher"],["-PT2H","2 Stunden vorher"],["-P1D","1 Tag vorher"],["-P2D","2 Tage vorher"],["-P7D","1 Woche vorher"]];
 const ER_GANZ = [["","Keine"],["PT9H","Am Tag (9:00)"],["-PT15H","1 Tag vorher (9:00)"],["-P1DT15H","2 Tage vorher (9:00)"],["-P6DT15H","1 Woche vorher (9:00)"]];
 function fillEr(ganz){ document.querySelectorAll("#terminForm .erSel").forEach((s,i) => { const keep = s.value; s.innerHTML = (ganz?ER_GANZ:ER_ZEIT).map(([v,t]) => `<option value="${v}">${t}</option>`).join(""); s.value = (ganz?ER_GANZ:ER_ZEIT).some(o=>o[0]===keep) ? keep : ""; }); }
+/* Enter im Formular = Speichern (vorher griff der erste Knopf im Formular, also Löschen/Abbrechen – der Termin ging verloren) */
+$("#terminForm").addEventListener("keydown", e => { if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); if ($("#terminForm").reportValidity()) $("#terminSave").click(); } });
 $("#terminForm").elements.ganztags.addEventListener("change", e => { $("#terminZeit").hidden = e.target.checked; fillEr(e.target.checked); });
 $("#terminDlg").addEventListener("close", async () => {
   const rv = $("#terminDlg").returnValue, f = $("#terminForm");
@@ -1247,6 +1252,7 @@ function kalExtras(d){
 }
 function kalRender(){
   $("#kalTitel").textContent = MON[kalMonat.getMonth()] + " " + kalMonat.getFullYear();
+  $("#kalGrid").style.opacity = kalLaedt ? .55 : 1;
   const by = kalProTag(), s = kalStart(), heute = dkey(new Date());
   let g = `<div class="kal-grid">${["Mo","Di","Mi","Do","Fr","Sa","So"].map(t => `<div class="kal-wt">${t}</div>`).join("")}`;
   for (let i = 0; i < 42; i++){
@@ -1261,16 +1267,35 @@ function kalRender(){
   $("#kalGrid").innerHTML = g + "</div>";
   const d = parseLocal(kalGew), list = [...kalExtras(d), ...(by[kalGew]||[]).sort((a,b) => (b.ganztags-a.ganztags) || a.start.localeCompare(b.start))];
   $("#kalTagListe").innerHTML = `<div class="sec">${TAGE_LANG[d.getDay()]}, ${d.getDate()}. ${MON[d.getMonth()]} ${d.getFullYear()}<button class="link small" style="margin-left:auto" onclick="terminAm('${kalGew}')">+ Termin an diesem Tag</button></div>`
+    + (kalLaedt ? `<div class="muted small" style="margin:4px 0">Lade Termine vom iPhone-Kalender …</div>` : "")
     + (list.map(t => { const a = parseLocal(t.start), e = parseLocal(t.ende);
         const tm = t.ganztags ? "ganztägig" : hm(a) + (e > a ? "–" + hm(e) : "");
-        return `<div class="ev ${t.href?"klick":""}" ${t.href?`onclick="terminBearbeiten(${tReg(t)})" title="Termin ändern"`:""} style="border-left-color:${esc(t.farbe||"#3b82f6")}"><span class="tm">${tm}</span><div><div>${esc(t.titel)}</div>${t.ort?`<div class="o">📍 ${esc(t.ort)}</div>`:""}<div class="o">${esc(t.kalender||"")}${t.serie?" · Serie":""}${t.alamos?" · Alamos":""}</div></div></div>`; }).join("") || `<div class="empty">Keine Termine.</div>`);
+        return `<div class="ev ${t.href?"klick":""}" ${t.href?`onclick="terminBearbeiten(${tReg(t)})" title="Termin ändern"`:""} style="border-left-color:${esc(t.farbe||"#3b82f6")}"><span class="tm">${tm}</span><div><div>${esc(t.titel)}</div>${t.ort?`<div class="o">📍 ${esc(t.ort)}</div>`:""}<div class="o">${esc(t.kalender||"")}${t.serie?" · Serie":""}${t.alamos?" · Alamos":""}</div></div></div>`; }).join("") || (kalLaedt ? "" : `<div class="empty">Keine Termine.</div>`));
+}
+/* Monate werden im Browser zwischengespeichert; die Nachbarmonate lädt das Dashboard im Hintergrund vor,
+   damit Blättern sofort geht. Antworten, die zu spät kommen (schon weitergeblättert), werden verworfen. */
+const KAL_CACHE = {}, KAL_LAUF = {}; let kalAnfrage = 0, kalLaedt = false;
+const kalBereich = m => { const s = new Date(m.getFullYear(), m.getMonth(), 1); s.setDate(s.getDate() - ((s.getDay() + 6) % 7)); const e = new Date(s.getFullYear(), s.getMonth(), s.getDate()+43); return [dkey(s), dkey(e)]; };
+async function kalHole(m, force){
+  const [v, b] = kalBereich(m), k = v + "_" + b;
+  if (!force && KAL_CACHE[k] && Date.now() - KAL_CACHE[k].t < 5*60e3) return KAL_CACHE[k].d;
+  if (!force && KAL_LAUF[k]) return KAL_LAUF[k];   // läuft schon (z. B. Vorladen) – nicht doppelt fragen
+  KAL_LAUF[k] = api(`/api/kalender/bereich?von=${v}&bis=${b}${force?"&neu":""}`)
+    .then(j => { KAL_CACHE[k] = {t: Date.now(), d: j.termine || []}; return KAL_CACHE[k].d; })
+    .finally(() => { delete KAL_LAUF[k]; });
+  return KAL_LAUF[k];
 }
 async function kalLaden(force){
-  const s = kalStart(), e = new Date(s.getFullYear(), s.getMonth(), s.getDate()+43);
-  $("#kalGrid").style.opacity = .5;
-  try { const j = await api(`/api/kalender/bereich?von=${dkey(s)}&bis=${dkey(e)}${force?"&neu":""}`); kalDaten = j.termine || []; }
-  catch(err){ toast("Kalender: " + err.message); }
-  $("#kalGrid").style.opacity = 1; kalRender();
+  const nr = ++kalAnfrage, m = kalMonat;
+  const [v, b] = kalBereich(m), k = v + "_" + b;
+  if (force) Object.keys(KAL_CACHE).forEach(x => delete KAL_CACHE[x]);
+  if (KAL_CACHE[k] && !force) { kalDaten = KAL_CACHE[k].d; kalLaedt = false; kalRender(); }
+  else { kalDaten = []; kalLaedt = true; kalRender(); }   // keine Termine eines anderen Monats stehen lassen
+  try { const d = await kalHole(m, force); if (nr !== kalAnfrage) return; kalDaten = d; }
+  catch(err){ if (nr === kalAnfrage) toast("Kalender: " + err.message); }
+  if (nr !== kalAnfrage) return;
+  kalLaedt = false; kalRender();
+  [-1, 1].forEach(d => kalHole(new Date(m.getFullYear(), m.getMonth()+d, 1)).catch(() => {}));  // Nachbarmonate vorladen
 }
 window.kalWahl = key => { kalGew = key; const d = parseLocal(key); if (d.getMonth() !== kalMonat.getMonth()) { kalMonat = new Date(d.getFullYear(), d.getMonth(), 1); kalLaden(); } else kalRender(); };
 $("#kalBtn").addEventListener("click", () => { $("#kalWahlBox").hidden = true; const n = new Date(); kalMonat = new Date(n.getFullYear(), n.getMonth(), 1); kalGew = dkey(n); kalDaten = []; $("#kalDlg").showModal(); kalRender(); kalLaden(); });
@@ -1340,7 +1365,7 @@ function demoApi(path, body){
   return Promise.reject(new Error("unbekannt"));
 }
 const DEMO_CFG = {ort:"Laßrönne", lat:53.392, lon:10.158, moto_min_temp:10, moto_max_boe:50, moto_max_regen_prob:40, sprit_sorte:"e5", sprit_radius:10, sprit_favoriten:["s5"], motorraeder:[{name:"CF Moto",tuev:"2026-12"},{name:"Z650",tuev:"2026-11"},{name:"Auto Mama",tuev:"2027-06"}],
-  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", radio_zuletzt:[{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"},{name:"NDR 2",url:"https://x.example/ndr2"},{name:"Radio Hamburg",url:"https://x.example/rhh"}], hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-abcd…/cal.ics","…/private-wxyz…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V2.3"};
+  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", radio_zuletzt:[{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"},{name:"NDR 2",url:"https://x.example/ndr2"},{name:"Radio Hamburg",url:"https://x.example/rhh"}], hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-abcd…/cal.ics","…/private-wxyz…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V2.4"};
 let DEMO_STATE = {rev:1, todos:[
   {id:"a1", titel:"Klingel draußen reparieren", prio:"hoch", done:false},
   {id:"a2", titel:"Kameras im Außenbereich montieren", prio:"hoch", done:false},

@@ -33,7 +33,7 @@ PORT = int(os.environ.get("PORT", "8090"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 VORRAT_URL = os.environ.get("VORRAT_URL", "http://127.0.0.1:8080")
 BLUTDRUCK_URL = os.environ.get("BLUTDRUCK_URL", "http://127.0.0.1:8000")
-VERSION = "V2.3"
+VERSION = "V2.4"
 UA = "Dashboard-Homeserver/1.0 (privat)"
 
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
