@@ -113,6 +113,7 @@ a{color:var(--accent)}
 .stunden{margin-top:4px}.stunde{display:grid;grid-template-columns:2.2em 1fr;gap:6px;min-height:22px;border-top:1px dashed var(--line);cursor:pointer;align-items:start}
 .stunde:hover{background:rgba(29,78,216,.05)}.stunde .sl{font-size:.75em;color:var(--mute);padding-top:3px;font-variant-numeric:tabular-nums}.stunde .ev{margin:2px 0}
 .stunde.jetzt{border-top:2px solid #dc2626}.stunde.jetzt .sl{color:#dc2626;font-weight:700}.std-tag{font-size:.75em;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.05em;margin:6px 0 2px}
+dialog[open]{max-height:92vh;max-height:92dvh;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .ev.klick{cursor:pointer}.ev.klick:hover{filter:brightness(.96)}
 .kal-kopf{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.kal-kopf b{font-size:1.15em;min-width:9em;text-align:center}
 .kal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin-top:8px}
@@ -245,9 +246,18 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
 .dlg fieldset{border:1px solid var(--line);border-radius:12px;margin:0 0 12px;padding:10px 12px}
 .dlg legend{font-weight:700;padding:0 6px}
 .dlg label{display:block;font-size:.88em;margin:6px 0 2px;color:var(--mute)}
-.dlg input,.dlg select,.dlg textarea{width:100%;border:1px solid var(--line);border-radius:9px;padding:7px 10px;background:#fff}
-.dlg .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.dlg .three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.dlg input,.dlg select,.dlg textarea{width:100%;max-width:100%;min-width:0;box-sizing:border-box;border:1px solid var(--line);border-radius:9px;padding:7px 10px;background:#fff;font:inherit;color:var(--ink)}
+/* einheitliche Höhe für Text-, Datums-, Zeitfelder und Auswahllisten (iPhone zeichnet Datum/Zeit sonst größer und breiter) */
+.dlg input:not([type=checkbox]):not([type=radio]):not([type=file]),.dlg select{height:40px;line-height:normal}
+.dlg input[type=date],.dlg input[type=time],.dlg input[type=month]{-webkit-appearance:none;appearance:none;display:block;text-align:left}
+.dlg input[type=date]::-webkit-date-and-time-value,.dlg input[type=time]::-webkit-date-and-time-value{text-align:left;margin:0}
+.dlg select{-webkit-appearance:none;appearance:none;padding-right:28px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%2364748b' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 10px center}
+@media (max-width:600px){.dlg input,.dlg select,.dlg textarea{font-size:16px}}  /* verhindert das Hineinzoomen am iPhone */
+.fz-liste .fz-zeile{display:flex;gap:6px;align-items:center;margin:4px 0}.fz-liste .fz-zeile select{flex:0 0 64px;padding-right:20px;background-position:right 6px center;font-size:1.2em}
+.fz-liste .fz-zeile input{flex:1 1 auto}.fz-liste .fz-zeile .fz-name{flex:1 1 auto;padding:8px 4px}.fz-liste .fz-zeile .ibtn{flex:0 0 auto}
+.dlg .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.dlg .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.dlg .three label{white-space:normal;line-height:1.2;min-height:2.4em;display:flex;align-items:flex-end}
 .dlg .foot{display:flex;gap:8px;justify-content:flex-end;position:sticky;bottom:0;background:var(--tile);padding:12px 20px;border-top:1px solid var(--line)}
 .hint{font-size:.82em;color:var(--mute);margin-top:4px}
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#0b1d4d;color:#fff;padding:9px 16px;border-radius:10px;font-size:.9em;opacity:0;transition:opacity .3s;pointer-events:none;z-index:9}
@@ -330,11 +340,11 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
       <label style="margin-top:10px">Neue Termine aus dem Dashboard in</label><select name="termin_kalender" id="terminKalStd"></select>
     </fieldset>
     <fieldset><legend>Motorrad-Check</legend>
-      <label>Fahrzeuge – eins pro Zeile (TÜV, Inspektion und Kilometerstand stellst du direkt in der Fahrzeugkarte ein)</label><textarea name="motorraeder" rows="2" placeholder="CF Moto"></textarea>
-      <div class="hint">Zum Beispiel „CF Moto 05/2027“. Termine im Kalender mit dem Namen im Titel erscheinen automatisch beim Motorrad.</div>
+      <label>Fahrzeuge (TÜV, Inspektion und Kilometerstand stellst du direkt in der Fahrzeugkarte ein)</label><div id="fzListe" class="fz-liste"></div>
+      <div class="hint">Termine im Kalender mit dem Fahrzeugnamen im Titel erscheinen automatisch beim Fahrzeug. Änderungen gelten nach „Speichern“.</div>
       <div class="three"><div><label>Mindesttemperatur °C</label><input name="moto_min_temp" type="number"></div><div><label>Max. Böen km/h</label><input name="moto_max_boe" type="number"></div><div><label>Max. Regenrisiko %</label><input name="moto_max_regen_prob" type="number"></div></div>
     </fieldset>
-    <fieldset><legend>Push-Mitteilungen (TÜV)</legend>
+    <fieldset><legend>Push-Mitteilungen</legend>
       <div class="hint" id="pushInfo">Prüfe …</div>
       <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px"><button type="button" class="btn" id="pushAn">Auf diesem Gerät einschalten</button><button type="button" class="link small" id="pushTest">Test-Mitteilung schicken</button></div>
     </fieldset>
@@ -646,7 +656,7 @@ function bikesHtml(){
     const nm = b.name.toLowerCase(), first = nm.split(/\s+/)[0];
     const now = new Date(); const termine = evs.filter(e => { const t = e.titel.toLowerCase(); return parseLocal(e.ende) >= now && (t.includes(nm) || (first.length > 2 && t.includes(first))); }).slice(0, 3);
     const km = window.kmVon ? kmVon(b.name) : null, ins = inspInfo(b.name, km);
-    return `<div class="bike"><div class="top">🏍️ ${esc(b.name)}<button class="link small" style="margin-left:8px" onclick="belegNeu({art:'tanken',motorrad:'${esc(b.name)}'})" title="Tankbeleg erfassen">⛽ Tanken</button>
+    return `<div class="bike"><div class="top">${fzSymbol(b)} ${esc(b.name)}<button class="link small" style="margin-left:8px" onclick="belegNeu({art:'tanken',motorrad:'${esc(b.name)}'})" title="Tankbeleg erfassen">⛽ Tanken</button>
       <span class="pills"><span class="tuev klick" onclick="belegNeu({art:'kilometer',motorrad:'${esc(b.name)}'})" title="${km?`Stand vom ${datumDE(km.datum)} – antippen zum Erfassen`:"Kilometerstand erfassen"}">🔢 ${km?Math.round(km.km).toLocaleString("de-DE")+" km":"km –"}</span><span class="tuev klick ${ins.c}" onclick="inspOeffnen('${esc(b.name)}')" title="Nächste Inspektion – antippen zum Einstellen">${ins.t}</span><span class="tuev klick ${tv.c}" onclick="tuevOeffnen('${esc(b.name)}')" title="TÜV – antippen zum Einstellen">${tv.t}</span></span></div>${window.tankInfo ? tankInfo(b.name) : ""}
       ${termine.map(e => { const d = parseLocal(e.start); return `<div class="it">📅<span>${esc(e.titel)}</span><span class="small muted" style="flex:0 0 auto;white-space:nowrap">${TAGE[d.getDay()]} ${d.getDate()}.${(d-new Date())>7*864e5 ? (d.getMonth()+1)+"."+(d.getFullYear()!==new Date().getFullYear()?String(d.getFullYear()).slice(2):"") : ""}${e.ganztags?"":" "+hm(d)}</span></div>`; }).join("")}
       ${todos.map(t => `<div class="it"><input type="checkbox" onchange="${t.prio==="regel"?`regelAbhaken('${t.id}')`:`fzAbhaken('${t.id}','${esc(b.name)}')`}"><span>${t.prio==="regel"?"🔁 ":""}${esc(t.titel)}${fzVon(t).length>1 && t.prio!=="regel"?` <span class="small muted">(${fzVon(t).length - (t.fz_erledigt||[]).length} von ${fzVon(t).length} offen)</span>`:""}</span>${partsOf(t.id).some(p=>!p.done)?'<span class="badge open" style="flex:0">Teile fehlen</span>':""}</div>`).join("")}
@@ -683,8 +693,26 @@ async function loadCalendar(force){
   try {
     if (force || !GEB.length) await loadBirthdays(force);
     const j = await api("/api/kalender"+(force?"?neu":""));
+    window.KAL_J = j; renderWoche();
+  } catch(e){ $("#woche").innerHTML = `<div class="err">Kalender: ${esc(e.message)}</div>`; }
+}
+/* To-do-Erinnerungen (🕒) erscheinen zusätzlich im Kalender des Dashboards – nicht im iPhone-Kalender */
+function todoTermine(){
+  const out = [];
+  (STATE.todos||[]).filter(t => !t.done).forEach(t => (t.erinnerungen||[]).forEach(e => { if (!e.zeit) return;
+    const s = new Date(e.zeit), en = new Date(s.getTime() + 15*60e3), iso = d => `${dkey(d)}T${hm(d)}`;
+    out.push({titel:"🕒 " + t.titel, start: iso(s), ende: iso(en), ganztags:false, farbe:"#7c3aed", todo:true, punkt:true}); }));
+  (STATE.teile||[]).filter(p => !p.done).forEach(p => (p.erinnerungen||[]).forEach(e => { if (!e.zeit) return;
+    const s = new Date(e.zeit), en = new Date(s.getTime() + 15*60e3), iso = d => `${dkey(d)}T${hm(d)}`;
+    out.push({titel:"🕒 " + p.name, start: iso(s), ende: iso(en), ganztags:false, farbe:"#7c3aed", todo:true, punkt:true}); }));
+  return out;
+}
+window.renderWoche = () => {
+  const j0 = window.KAL_J; if (!j0) return;
+  try {
+    const j = {...j0, termine: [...(j0.termine||[]), ...todoTermine()]};
     if (!j.eingerichtet){ $("#woche").innerHTML = `<div class="muted">Noch nicht verbunden. Trag in den <button class="link" onclick="openCfg()">Einstellungen</button> deine Apple-ID und das app-spezifische Passwort ein.</div>`; return; }
-    window.KAL = j.kalender || []; window.TERMINE = j.termine || []; renderMoto();
+    window.KAL = j0.kalender || []; window.TERMINE = j0.termine || []; renderMoto();
     const byDay = {}; (j.termine||[]).forEach(t => { (byDay[t.start.slice(0,10)] ||= []).push(t); });
     // mehrtaegige Ganztags-Termine auf alle Tage verteilen
     (j.termine||[]).filter(t=>t.ganztags).forEach(t => { let d = parseLocal(t.start.slice(0,10)); const e = parseLocal(t.ende.slice(0,10)); d.setDate(d.getDate()+1); while (d < e){ (byDay[dkey(d)] ||= []).push(t); d.setDate(d.getDate()+1);} });
@@ -707,7 +735,7 @@ async function loadCalendar(force){
         if (s > 0 && std === 0) html += `<div class="std-tag">Morgen, ${a.getDate()}. ${MON[a.getMonth()].slice(0,3)}.</div>`;
         const drin = zeit.filter(t => { const st = parseLocal(t.start); return s === 0 ? st < b : st >= a && st < b; });
         html += `<div class="stunde ${s===0?"jetzt":""}" onclick="terminAm('${hk}', ${std})" title="Neuer Termin um ${std} Uhr"><span class="sl">${String(std).padStart(2,"0")}</span><div>${drin.map(t => { const st = parseLocal(t.start), en = parseLocal(t.ende);
-          return evHtml(t, (st < a ? "…" : hm(st)) + (en > st ? "–" + hm(en) : ""), false); }).join("")}</div></div>`;
+          return evHtml(t, t.punkt ? hm(st) : (st < a ? "…" : hm(st)) + (en > st ? "–" + hm(en) : ""), false); }).join("")}</div></div>`;
       }
       html += `</div></div>`;
     }
@@ -724,17 +752,17 @@ async function loadCalendar(force){
       list.forEach(t => {
         const s = parseLocal(t.start), e = parseLocal(t.ende);
         const past = !t.ganztags && e < now;
-        const tm = t.ganztags ? "ganztägig" : (s.toDateString()===d.toDateString()? hm(s):"…")+(e>s && e.toDateString()===d.toDateString()?"–"+hm(e):"");
+        const tm = t.ganztags ? "ganztägig" : t.punkt ? hm(s) : (s.toDateString()===d.toDateString()? hm(s):"…")+(e>s && e.toDateString()===d.toDateString()?"–"+hm(e):"");
         html += `<div class="ev ${past?"past":""} ${t.href?"klick":""}" ${t.href?`onclick="terminBearbeiten(${tReg(t)})" title="Termin ändern"`:""} style="border-left-color:${esc(t.farbe||"#3b82f6")}"><span class="tm">${tm}</span><div><div>${esc(t.titel)}</div>${t.ort?`<div class="o">📍 ${esc(t.ort)}</div>`:""}</div></div>`;
       });
       html += `</div>`;
     }
     $("#woche").innerHTML = html + (j.veraltet?`<div class="err">⚠ Abgleich hakt gerade, zeige letzten Stand.</div>`:"");
   } catch(e){ $("#woche").innerHTML = `<div class="err">Kalender: ${esc(e.message)}</div>`; }
-}
+};
 
 /* ---------------- To-dos & Teile ---------------- */
-async function loadState(){ try { const s = await api("/api/state"); if (s.rev !== STATE.rev){ STATE = s; if (!bearb) renderTodos(); } } catch(e){} }
+async function loadState(){ try { const s = await api("/api/state"); if (s.rev !== STATE.rev){ STATE = s; if (!bearb) renderTodos(); renderWoche(); } } catch(e){} }
 async function save(mut){
   const draft = JSON.parse(JSON.stringify(STATE)); mut(draft);
   try { STATE = await api("/api/state", draft); }
@@ -742,7 +770,7 @@ async function save(mut){
     if (e.state){ STATE = e.state; mut(STATE); try { STATE = await api("/api/state", STATE); } catch(e2){ toast("Speichern fehlgeschlagen – bitte nochmal"); } }
     else toast("Speichern fehlgeschlagen: "+e.message);
   }
-  renderTodos();
+  renderTodos(); renderWoche(); if (window.kalDlg?.open) kalRender();
 }
 function partsOf(id){ return STATE.teile.filter(p => p.todo === id); }
 function amazon(name){ return `https://www.amazon.de/s?k=${encodeURIComponent(name)}`; }
@@ -915,6 +943,13 @@ window.clearBought = () => save(s => { s.teile = s.teile.filter(p => p.done ? s.
 
 /* ---------------- Versionsverlauf ---------------- */
 const VERLAUF = [
+  ["V2.62", "26.12.2026", [
+    "Kalender: Erinnerungen (🕒) an To-dos und Teile erscheinen lila im Dashboard-Kalender (24 Stunden, Woche, Monat) – nicht im iPhone-Kalender",
+    "Neuer Termin: Kalender „Kalender“ steht vorn und ist vorausgewählt, Feuerwehr, Privat, Arbeit usw. wählbar",
+    "Einstellungen: „Push-Mitteilungen“ ohne den Zusatz (TÜV) – gilt für alle Mitteilungen des Dashboards",
+    "Einstellungen: Fahrzeuge als Liste mit Symbol (Motorrad/Auto), Name, ✏️ Bearbeiten und ✕ Löschen, neues Fahrzeug mit +; beim Umbenennen ziehen To-dos, Tankungen, km und Inspektion mit",
+    "iPhone: Felder in den Fenstern (Datum, Uhrzeit, Auswahl) einheitlich hoch und nicht mehr zu breit",
+    "iPhone: Solange ein Fenster offen ist (Termin, Kalender, Beleg …), scrollt die Seite dahinter nicht mehr mit; nach dem Schließen bist du wieder an derselben Stelle"]],
   ["V2.61", "26.12.2026", [
     "Kalender: heute als Stundenraster für die nächsten 24 Stunden (Klick auf eine Stunde legt dort einen Termin an), danach die Woche wie gewohnt",
     "Breitbild: To-dos unter Musik/Apps, Blutdruck unter Aktien – der Kalender hat die ganze Spalte",
@@ -1147,7 +1182,7 @@ async function pushStatus(){
   if (st.verfuegbar === false){ info.textContent = "Auf dem Pi fehlt noch das Push-Modul – Container einmal mit „docker compose up -d“ neu starten."; an.disabled = true; return; }
   const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
   if (Notification.permission === "denied") info.textContent = "Mitteilungen sind blockiert – in den Geräte-Einstellungen für das Dashboard erlauben.";
-  else if (sub && Notification.permission === "granted") { info.textContent = `Auf diesem Gerät eingeschaltet · ${st.geraete||1} Gerät(e) insgesamt. Du bekommst „TÜV fällig“ am 1. des TÜV-Monats und „TÜV abgelaufen“ am 1. des Folgemonats.`; an.textContent = "Neu verbinden"; }
+  else if (sub && Notification.permission === "granted") { info.textContent = `Auf diesem Gerät eingeschaltet · ${st.geraete||1} Gerät(e) insgesamt. Du bekommst hier alle Mitteilungen des Dashboards: Erinnerungen an To-dos und Teile, regelmäßige To-dos, Finanztool-Erinnerungen, Urlaubs-Hinweise und den TÜV.`; an.textContent = "Neu verbinden"; }
   else { info.textContent = `Auf diesem Gerät aus${st.geraete?` · ${st.geraete} anderes Gerät eingeschaltet`:""}.`; an.textContent = "Auf diesem Gerät einschalten"; }
   an.disabled = false;
 }
@@ -1241,14 +1276,14 @@ window.openCfg = () => { pushStatus();
   f.elements.tankerkoenig_key.value = ""; f.elements.tankerkoenig_key.placeholder = CFG.hat_tankerkoenig_key ? "•••••• gespeichert" : "";
   const kalOpts = (sel, val, leer) => (leer ? `<option value="">${leer}</option>` : "") + (window.KAL||[]).map(k => `<option ${k.name===val?"selected":""}>${esc(k.name)}</option>`).join("");
   $("#icsZiel").innerHTML = kalOpts(null, CFG.ics_ziel, "automatisch (Feuerwehr)");
-  $("#terminKalStd").innerHTML = kalOpts(null, CFG.termin_kalender, "erster Kalender");
+  $("#terminKalStd").innerHTML = kalOpts(null, CFG.termin_kalender, "„Kalender“ (Standard)");
   f.elements.ics_intervall_tage.value = String(CFG.ics_intervall_tage || 7);
   f.elements.ics_links.value = ""; f.elements.ics_links.placeholder = CFG.ics_anzahl ? `${CFG.ics_anzahl} Link(s) gespeichert` : "https://calsync.alamos-gmbh.com/…/cal.ics";
   icsStatusText();
   $("#icsListe").innerHTML = (CFG.ics_kurz||[]).map((l,i) => `${i+1}. ${esc(l)}`).join("<br>");
   $("#icsLoeschen").hidden = !CFG.ics_anzahl;
   f.elements.finanz_url.value = CFG.finanz_url || "";
-  f.elements.motorraeder.value = (CFG.motorraeder||[]).map(b => b.name).join("\n");
+  FZ_EDIT = (CFG.motorraeder||[]).map(b => ({...b, alt: b.name})); fzBearb = null; fzRender();
   f.elements.aktien.value = (CFG.aktien||[]).map(a => [a.symbol, a.isin, a.name].filter(Boolean).join(" ")).join("\n");
   $("#cfgVer").textContent = CFG.version || "";
   const kal = window.KAL || [];
@@ -1265,11 +1300,7 @@ $("#cfgDlg").addEventListener("close", async () => {
     moto_min_temp: num("moto_min_temp"), moto_max_boe: num("moto_max_boe"), moto_max_regen_prob: num("moto_max_regen_prob"),
     ics_links: f.elements.ics_links.value.trim(), ics_ziel: f.elements.ics_ziel.value, ics_intervall_tage: Number(f.elements.ics_intervall_tage.value),
     termin_kalender: f.elements.termin_kalender.value, finanz_url: f.elements.finanz_url.value.trim(),
-    motorraeder: f.elements.motorraeder.value.split("\n").map(l=>l.trim()).filter(Boolean).map(l => {
-      const alt = n => (CFG.motorraeder||[]).find(b => b.name === n) || {};
-      const m = /^(.*?)\s+(\d{1,2})[\/.](\d{2,4})$/.exec(l);   // „Name MM/JJJJ“ geht weiterhin
-      if (!m) return {...alt(l), name:l, tuev: alt(l).tuev || ""};
-      const y = m[3].length===2 ? "20"+m[3] : m[3], n = m[1].trim(); return {...alt(n), name:n, tuev:`${y}-${m[2].padStart(2,"0")}`}; }),
+    motorraeder: FZ_EDIT.map(({alt, ...b}) => b),
     aktien: f.elements.aktien.value.split("\n").map(l => l.trim()).filter(Boolean).map(l => {
       const t = l.split(/\s+/), isIsin = x => /^[A-Za-z]{2}[A-Za-z0-9]{9}[0-9]$/.test(x||"");
       const o = {};
@@ -1277,8 +1308,41 @@ $("#cfgDlg").addEventListener("close", async () => {
       else { o.symbol = t.shift().toUpperCase(); if (isIsin(t[0])) o.isin = t.shift().toUpperCase(); }
       o.name = t.join(" "); return o; }) };
   if (window.KAL?.length) data.kalender_aus = window.KAL.map(k=>k.name).filter(n => ![...f.querySelectorAll("input[name=kal]:checked")].some(c=>c.value===n));
-  try { CFG = await api("/api/config", data); renderFinanzLink(); toast("Gespeichert"); clock(); refreshAll(true); } catch(e){ toast("Nicht gespeichert: "+e.message); }
+  const umbenannt = FZ_EDIT.filter(b => b.alt && b.alt !== b.name).map(b => [b.alt, b.name]);
+  try { CFG = await api("/api/config", data); renderFinanzLink(); toast("Gespeichert"); clock(); refreshAll(true);
+    if (umbenannt.length) fzUmbenennen(umbenannt); } catch(e){ toast("Nicht gespeichert: "+e.message); }
 });
+
+/* ---------------- Fahrzeug-Liste in den Einstellungen ---------------- */
+const FZ_SYMBOLE = ["🏍️", "🚗"];
+let FZ_EDIT = [], fzBearb = null;
+const fzSymbol = b => b.icon || "🏍️";
+window.fzSymbol = fzSymbol;
+function fzRender(){
+  const sel = (v, n) => `<select name="${n}" title="Symbol">${FZ_SYMBOLE.map(s => `<option ${s===v?"selected":""}>${s}</option>`).join("")}</select>`;
+  $("#fzListe").innerHTML = FZ_EDIT.map((b, i) => fzBearb === i
+    ? `<div class="fz-zeile">${sel(fzSymbol(b), "fz_icon_e")}<input name="fz_name_e" value="${esc(b.name)}" onkeydown="if(event.key==='Enter'){event.preventDefault();fzOk(${i})}"><button type="button" class="ibtn" onclick="fzOk(${i})" title="Übernehmen">✓</button><button type="button" class="ibtn" onclick="fzBearb=null;fzRender()" title="Abbrechen">↩</button></div>`
+    : `<div class="fz-zeile"><span style="font-size:1.3em;flex:0 0 64px;text-align:center">${fzSymbol(b)}</span><span class="fz-name">${esc(b.name)}</span><button type="button" class="ibtn" onclick="fzBearb=${i};fzRender()" title="Bearbeiten">✏️</button><button type="button" class="ibtn" onclick="fzWeg(${i})" title="Löschen">✕</button></div>`).join("")
+    + `<div class="fz-zeile">${sel("🏍️", "fz_icon_neu")}<input name="fz_name_neu" placeholder="Neues Fahrzeug, z. B. 700 MT" onkeydown="if(event.key==='Enter'){event.preventDefault();fzNeu()}"><button type="button" class="btn" onclick="fzNeu()" title="Fahrzeug hinzufügen">+</button></div>`;
+}
+window.fzNeu = () => { const f = $("#cfgForm"), n = f.elements.fz_name_neu.value.trim(); if (!n) return;
+  if (FZ_EDIT.some(b => b.name.toLowerCase() === n.toLowerCase())) return toast("Das Fahrzeug gibt es schon");
+  FZ_EDIT.push({name: n, icon: f.elements.fz_icon_neu.value, tuev: ""}); fzRender(); };
+window.fzOk = i => { const f = $("#cfgForm"), n = f.elements.fz_name_e.value.trim(); if (!n) return toast("Bitte einen Namen eingeben");
+  if (FZ_EDIT.some((b, j) => j !== i && b.name.toLowerCase() === n.toLowerCase())) return toast("Das Fahrzeug gibt es schon");
+  FZ_EDIT[i] = {...FZ_EDIT[i], name: n, icon: f.elements.fz_icon_e.value}; fzBearb = null; fzRender(); };
+window.fzWeg = i => { if (!confirm(`„${FZ_EDIT[i].name}“ entfernen? (Wird erst mit „Speichern“ übernommen.)`)) return; FZ_EDIT.splice(i, 1); fzBearb = null; fzRender(); };
+// Umbenennen: To-dos, Tankungen, Kilometerstände, Inspektion und Urlaube ziehen mit
+function fzUmbenennen(paare){
+  save(s => paare.forEach(([a, n]) => {
+    (s.todos||[]).forEach(t => { if (Array.isArray(t.fahrzeuge)) t.fahrzeuge = t.fahrzeuge.map(x => x === a ? n : x); if (t.motorrad === a) t.motorrad = n;
+      if (t.fz_erledigt) t.fz_erledigt = t.fz_erledigt.map(x => x === a ? n : x); });
+    (s.tankungen||[]).forEach(x => { if (x.motorrad === a) x.motorrad = n; });
+    (s.kmstaende||[]).forEach(x => { if (x.motorrad === a) x.motorrad = n; });
+    if (s.inspektion && s.inspektion[a]) { s.inspektion[n] = s.inspektion[a]; delete s.inspektion[a]; }
+    (s.urlaube||[]).forEach(u => { if (u.motorrad === a) u.motorrad = n; });
+  }));
+}
 
 function icsStatusText(){
   const s = CFG.ics_status || {};
@@ -1326,7 +1390,10 @@ function terminOeffnen(tag){
   $("#terminH").textContent = "Neuer Termin"; $("#terminSave").textContent = "Eintragen";
   $("#terminHint").textContent = "Der Termin landet direkt in deinem iPhone-Kalender.";
   f.elements.datum.value = tag || dkey(new Date());
-  $("#terminKal").innerHTML = (window.KAL||[]).filter(k=>!k.aus).map(k => `<option ${k.name===CFG.termin_kalender?"selected":""}>${esc(k.name)}</option>`).join("") || "<option>Kalender</option>";
+  // „Kalender“ steht vorn und ist vorausgewählt (es sei denn, in den Einstellungen ist ein anderer gewählt); Feuerwehr, Privat, Arbeit … wählst du bei Bedarf
+  const kals = (window.KAL||[]).filter(k=>!k.aus).map(k => k.name).sort((a,b) => (b === "Kalender") - (a === "Kalender") || a.localeCompare(b, "de"));
+  const std = kals.includes(CFG.termin_kalender) ? CFG.termin_kalender : kals.includes("Kalender") ? "Kalender" : kals[0];
+  $("#terminKal").innerHTML = kals.map(n => `<option ${n===std?"selected":""}>${esc(n)}</option>`).join("") || "<option>Kalender</option>";
   $("#terminZeit").hidden = false; fillEr(false); $("#terminDlg").showModal(); f.elements.titel.focus();
 }
 const ER_ZEIT = [["","Keine"],["PT0S","Zum Zeitpunkt"],["-PT5M","5 Minuten vorher"],["-PT15M","15 Minuten vorher"],["-PT30M","30 Minuten vorher"],["-PT1H","1 Stunde vorher"],["-PT2H","2 Stunden vorher"],["-P1D","1 Tag vorher"],["-P2D","2 Tage vorher"],["-P7D","1 Woche vorher"]];
@@ -1359,12 +1426,23 @@ $("#terminDlg").addEventListener("close", async () => {
   catch(e){ toast("Nicht eingetragen: " + e.message); }
 });
 
+/* ---------------- Hintergrund festhalten, solange ein Fenster offen ist ----------------
+   Am iPhone scrollte sonst die Seite dahinter mit. Wir frieren die Seite an ihrer Stelle ein und geben sie beim Schließen
+   genau dort wieder frei. */
+(() => {
+  let offen = 0, y = 0;
+  const sperren = () => { if (offen++ > 0) return; y = window.scrollY; Object.assign(document.body.style, {position:"fixed", top:`-${y}px`, left:"0", right:"0", width:"100%"}); };
+  const freigeben = () => { if (offen === 0 || --offen > 0) return; Object.assign(document.body.style, {position:"", top:"", left:"", right:"", width:""}); window.scrollTo({top: y, left: 0, behavior: "instant"}); requestAnimationFrame(() => window.scrollTo({top: y, left: 0, behavior: "instant"})); };
+  const orig = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function(){ const war = this.open; orig.apply(this, arguments); if (!war){ sperren(); this.addEventListener("close", freigeben, {once:true}); } };
+})();
+
 /* ---------------- Kalender (Monatsansicht) ---------------- */
 let kalMonat = null, kalGew = null, kalDaten = [];
 function kalStart(){ const m = new Date(kalMonat.getFullYear(), kalMonat.getMonth(), 1); m.setDate(m.getDate() - ((m.getDay() + 6) % 7)); return m; }
 function kalProTag(){
   const by = {};
-  kalDaten.forEach(t => { (by[t.start.slice(0,10)] ||= []).push(t);
+  [...kalDaten, ...todoTermine()].forEach(t => { (by[t.start.slice(0,10)] ||= []).push(t);
     if (t.ganztags){ let d = parseLocal(t.start.slice(0,10)); const e = parseLocal(t.ende.slice(0,10)); d.setDate(d.getDate()+1); while (d < e){ (by[dkey(d)] ||= []).push(t); d.setDate(d.getDate()+1); } } });
   return by;
 }
@@ -1393,7 +1471,7 @@ function kalRender(){
   $("#kalTagListe").innerHTML = `<div class="sec">${TAGE_LANG[d.getDay()]}, ${d.getDate()}. ${MON[d.getMonth()]} ${d.getFullYear()}<button class="link small" style="margin-left:auto" onclick="terminAm('${kalGew}')">+ Termin an diesem Tag</button></div>`
     + (kalLaedt ? `<div class="muted small" style="margin:4px 0">Lade Termine vom iPhone-Kalender …</div>` : "")
     + (list.map(t => { const a = parseLocal(t.start), e = parseLocal(t.ende);
-        const tm = t.ganztags ? "ganztägig" : hm(a) + (e > a ? "–" + hm(e) : "");
+        const tm = t.ganztags ? "ganztägig" : t.punkt ? hm(a) : hm(a) + (e > a ? "–" + hm(e) : "");
         return `<div class="ev ${t.href?"klick":""}" ${t.href?`onclick="terminBearbeiten(${tReg(t)})" title="Termin ändern"`:""} style="border-left-color:${esc(t.farbe||"#3b82f6")}"><span class="tm">${tm}</span><div><div>${esc(t.titel)}</div>${t.ort?`<div class="o">📍 ${esc(t.ort)}</div>`:""}<div class="o">${esc(t.kalender||"")}${t.serie?" · Serie":""}${t.alamos?" · Alamos":""}</div></div></div>`; }).join("") || (kalLaedt ? "" : `<div class="empty">Keine Termine.</div>`));
 }
 /* Monate werden im Browser zwischengespeichert; die Nachbarmonate lädt das Dashboard im Hintergrund vor,
@@ -1490,7 +1568,7 @@ function demoApi(path, body){
   return Promise.reject(new Error("unbekannt"));
 }
 const DEMO_CFG = {ort:"Laßrönne", lat:53.392, lon:10.158, moto_min_temp:10, moto_max_boe:50, moto_max_regen_prob:40, sprit_sorte:"e5", sprit_radius:10, sprit_favoriten:["s5"], motorraeder:[{name:"CF Moto",tuev:"2026-12"},{name:"Z650",tuev:"2026-11"},{name:"Auto Mama",tuev:"2027-06"}],
-  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", radio_zuletzt:[{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"},{name:"NDR 2",url:"https://x.example/ndr2"},{name:"Radio Hamburg",url:"https://x.example/rhh"}], hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-abcd…/cal.ics","…/private-wxyz…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V2.61"};
+  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", radio_zuletzt:[{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"},{name:"NDR 2",url:"https://x.example/ndr2"},{name:"Radio Hamburg",url:"https://x.example/rhh"}], hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-abcd…/cal.ics","…/private-wxyz…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V2.62"};
 let DEMO_STATE = {rev:1, todos:[
   {id:"a1", titel:"Klingel draußen reparieren", prio:"hoch", done:false},
   {id:"a2", titel:"Kameras im Außenbereich montieren", prio:"hoch", done:false},

@@ -33,7 +33,7 @@ PORT = int(os.environ.get("PORT", "8090"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 VORRAT_URL = os.environ.get("VORRAT_URL", "http://127.0.0.1:8080")
 BLUTDRUCK_URL = os.environ.get("BLUTDRUCK_URL", "http://127.0.0.1:8000")
-VERSION = "V2.61"
+VERSION = "V2.62"
 UA = "Dashboard-Homeserver/1.0 (privat)"
 
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
@@ -333,6 +333,9 @@ def pick_calendar(kalender, wunsch, fallback_hint=""):
             return url, name
     if not kalender:
         raise RuntimeError("Kein Kalender gefunden")
+    for url, name, _ in kalender:  # ohne Wunsch: der Standardkalender „Kalender“ statt einfach des ersten
+        if name == "Kalender":
+            return url, name
     return kalender[0][0], kalender[0][1]
 
 
