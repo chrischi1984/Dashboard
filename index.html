@@ -92,6 +92,9 @@ a{color:var(--accent)}
 .todo.regel.faellig{box-shadow:inset 3px 0 0 #dc2626}.wdhzeile{flex-wrap:wrap;gap:6px}.wdhzeile select,.wdhzeile input{border:1px solid var(--line);border-radius:8px;padding:3px 6px;background:#fff;font:inherit;font-size:.92em}#wdhNeu select{flex:1 1 auto;min-width:8em}#wdhNeu{flex-wrap:wrap}
 .tagneu{cursor:pointer;display:flex;align-items:baseline;gap:6px;border-radius:6px}.tagneu .plus{margin-left:auto;color:var(--accent,#1d4ed8);font-weight:700;font-size:1.1em;line-height:1;opacity:.35;padding:0 4px}.tagneu:hover .plus{opacity:1}.tagneu:hover{background:rgba(29,78,216,.06)}@media (hover:none){.tagneu .plus{opacity:.7}}
 .belegbtn{width:auto!important;padding:0 12px!important;font-size:.95em;white-space:nowrap}@media (max-width:600px){.belegbtn span{display:none}.belegbtn{padding:0 8px!important}}
+/* iPhone: Uhr, Datum/Ort und die drei Knöpfe immer in EINER Zeile – Datum/Ort wird bei Platzmangel gekürzt */
+@media (max-width:600px){header{gap:6px}header .uhr{font-size:1.45em}header>div:nth-child(2){flex:1 1 0;min-width:0}header .spacer{display:none}
+  header .hbtn{flex:0 0 auto;padding:5px 8px}header .belegbtn{padding:0 7px!important}}
 .fzwahl{display:flex;flex-wrap:wrap;gap:2px 12px}.fzwahl .u-chk{display:inline-flex;align-items:center;gap:4px;font-size:.92em}.fzwahl input{margin:0}
 .bikes-h{font-size:.72em;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);font-weight:600;margin-bottom:-2px}
 .bike{background:var(--tile2);border-radius:10px;padding:8px 10px}
@@ -114,6 +117,7 @@ a{color:var(--accent)}
 .stunde:hover{background:rgba(29,78,216,.05)}.stunde .sl{font-size:.75em;color:var(--mute);padding-top:3px;font-variant-numeric:tabular-nums}.stunde .ev{margin:2px 0}
 .stunde.jetzt{border-top:2px solid #dc2626}.stunde.jetzt .sl{color:#dc2626;font-weight:700}.std-tag{font-size:.75em;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.05em;margin:6px 0 2px}
 dialog[open]{max-height:92vh;max-height:92dvh;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.ort-tag{font-size:.78em;font-weight:500;text-transform:none;letter-spacing:0;opacity:.75;margin-left:6px;white-space:nowrap}.ort-tag.unterwegs{opacity:1;color:#1d4ed8;font-weight:700}
 .ev.klick{cursor:pointer}.ev.klick:hover{filter:brightness(.96)}
 .kal-kopf{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.kal-kopf b{font-size:1.15em;min-width:9em;text-align:center}
 .kal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin-top:8px}
@@ -285,8 +289,8 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
 
 <!-- Kacheln (werden je nach Bildschirm in Spalten verteilt) -->
 <div id="pool" hidden>
-  <section class="tile" id="t-wetter"><h2>Wetter <span class="r small" id="wetterStand"></span></h2><div id="wetter"><span class="muted">Lade …</span></div></section>
-  <section class="tile" id="t-moto"><h2>🏍️ Motorrad-Check</h2><div id="moto"><span class="muted">Lade …</span></div></section>
+  <section class="tile" id="t-wetter"><h2>Wetter <span class="ort-tag"></span><span class="r small" id="wetterStand"></span></h2><div id="wetter"><span class="muted">Lade …</span></div><div class="small muted" id="warnHinweis" hidden style="margin-top:6px">⚠️ Unwetterwarnungen: nicht verfügbar</div></section>
+  <section class="tile" id="t-moto"><h2>🏍️ Motorrad-Check <span class="ort-tag"></span></h2><div id="moto"><span class="muted">Lade …</span></div></section>
   <section class="tile" id="t-woche"><h2><button class="btn" id="kalBtn" style="padding:3px 12px" title="Ganzen Kalender öffnen">📅 Kalender</button> <span class="r"><button class="btn" id="terminNeu" style="padding:3px 10px;margin-right:10px">+ Termin</button><button class="link small" id="kalNeu">jetzt abgleichen</button></span></h2><div id="woche"><span class="muted">Lade …</span></div></section>
   <section class="tile" id="t-todos"><h2>To-dos <label class="r small" style="display:flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" id="zeigeErledigt" style="margin:0"> Erledigte anzeigen</label></h2><div id="todos"></div>
     <div class="hint" style="margin-top:6px">Teile für ein Projekt trägst du direkt beim To-do ein (▾ aufklappen). Für die Einkaufsliste rechts „🛒 Einkaufsliste“ wählen, für Wiederkehrendes wie „Vitamin D nehmen“ „🔁 regelmäßig“.</div>
@@ -310,7 +314,7 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
     </div>
   </section>
   <section class="tile" id="t-apps"><h2>Apps</h2><div class="apps" id="apps"></div></section>
-  <section class="tile" id="t-sprit"><h2>⛽ Spritpreise <span class="r small" id="spritSorte"></span></h2><div id="sprit"><span class="muted">Lade …</span></div></section>
+  <section class="tile" id="t-sprit"><h2>⛽ Spritpreise <span class="ort-tag"></span><span class="r small" id="spritSorte"></span></h2><div id="sprit"><span class="muted">Lade …</span></div></section>
   <section class="tile pc-only" id="t-vorrat"><h2>🥫 Vorrat <span class="r"><a class="small" id="vorratLink" href="#" target="vorrat" rel="noopener">App öffnen</a></span></h2><div id="vorrat"><span class="muted">Lade …</span></div></section>
   <section class="tile pc-only" id="t-blutdruck"><h2>❤️ Blutdruck <span class="r"><a class="small" id="bdLink" href="#" target="blutdruck" rel="noopener">App öffnen</a></span></h2><div id="blutdruck"><span class="muted">Lade …</span></div></section>
   <section class="tile" id="t-urlaub"><h2>🏖️ Urlaub <span class="r"><button class="ibtn" id="uCfgBtn" title="Urlaubs-Einstellungen">⚙</button> <button class="btn small" id="uNeuBtn">+ Urlaub</button></span></h2><div id="urlaub"><span class="muted">Lade …</span></div></section>
@@ -355,7 +359,8 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
     <fieldset><legend>Spritpreise (Tankerkönig)</legend>
       <label>API-Schlüssel</label><input name="tankerkoenig_key" type="password" autocomplete="off" id="tkKey">
       <div class="hint">Kostenlos unter onboarding.tankerkoenig.de – kommt per Mail.</div>
-      <div class="two"><div><label>Sorte</label><select name="sprit_sorte"><option value="e5">Super E5</option><option value="e10">Super E10</option><option value="diesel">Diesel</option></select></div><div><label>Umkreis km</label><input name="sprit_radius" type="number"></div></div>
+      <div class="two"><div><label>Sorte</label><select name="sprit_sorte"><option value="e5">Super E5</option><option value="e10">Super E10</option><option value="diesel">Diesel</option></select></div><div><label>Umkreis zu Hause km</label><input name="sprit_radius" type="number" min="1" max="25" title="Deutschland (Tankerkönig): höchstens 25 km"></div></div>
+      <div class="two"><div><label>Umkreis im Ausland km</label><input name="sprit_radius_ausland" type="number" min="1" max="100" title="Frankreich, Spanien, Österreich – nur iPhone mit Standort"></div><div></div></div>
     </fieldset>
     <fieldset><legend>Aktien</legend>
       <label>Adresse vom Finanzdashboard (für den Link in der Aktien-Kachel)</label><input name="finanz_url" inputmode="url" autocomplete="off" placeholder="https://homeserver….ts.net:…">
@@ -369,6 +374,11 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
   <div class="dlg"><h3>📜 Versionsverlauf</h3><div id="verListe" style="max-height:65vh;overflow:auto"></div></div>
   <div class="foot"><button class="btn">Schließen</button></div>
 </form></dialog>
+<dialog id="todoErDlg"><form method="dialog" id="todoErForm"><div class="dlg"><h3 id="todoErH">🕒 To-do ändern</h3>
+  <label>Text</label><input name="text" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();todoErAktion('speichern')}">
+  <label>Erinnerung am</label><input type="datetime-local" name="zeit">
+  <div class="hint">Ändert das To-do in der To-do-Liste mit. Eine geänderte Uhrzeit wird wieder per Push erinnert.</div>
+</div><div class="foot"><button type="button" class="btn sec2" style="margin-right:auto" id="todoErErledigt" onclick="todoErAktion('erledigt')">✓ To-do erledigt</button><button type="button" class="btn sec2" style="color:#dc2626" onclick="todoErAktion('loeschen')">Erinnerung löschen</button><button type="button" class="btn" onclick="todoErAktion('speichern')">Speichern</button></div></form></dialog>
 <dialog id="tuevDlg"><form method="dialog" id="tuevForm"><div class="dlg"><h3 id="tuevH">TÜV</h3>
   <div class="two"><div><label>Nächster TÜV (Monat)</label><input type="month" name="monat"></div><div><label>Alle … Monate</label><input name="iv" inputmode="numeric" placeholder="24"></div></div>
   <div class="hint">„TÜV gemacht“ setzt den nächsten Termin auf diesen Monat plus Intervall (normal 24 Monate). Abweichend? Einfach den Monat oben korrigieren und speichern.</div>
@@ -451,7 +461,34 @@ function clock(){
   $("#datum").textContent = innerWidth < 600  // Handy: kurz, damit Uhr, Datum und Knöpfe in eine Zeile passen
     ? TAGE[d.getDay()]+", "+d.getDate()+". "+MON[d.getMonth()].slice(0,3)+(MON[d.getMonth()].length>4?".":"")+" "+d.getFullYear()
     : TAGE_LANG[d.getDay()]+", "+d.getDate()+". "+MON[d.getMonth()]+" "+d.getFullYear();
-  if (CFG) $("#ortzeile").textContent = CFG.ort;
+  if (CFG) {
+    const ort = POS ? (POS.ort || "aktueller Standort") : CFG.ort;
+    // nur am iPhone (dort kann der Standort wechseln): Symbol + Ort oben und in den ortsabhängigen Kacheln; am PC wie bisher
+    $("#ortzeile").textContent = MOBILE ? "📍🗺️ " + ort : CFG.ort;
+    document.querySelectorAll(".ort-tag").forEach(el => { el.textContent = MOBILE ? "📍🗺️ " + ort : ""; el.classList.toggle("unterwegs", !!POS); });
+  }
+}
+
+/* ---------------- Standort unterwegs (nur iPhone) ----------------
+   Das iPhone teilt seinen Standort mit; ist er weiter als 10 km von zu Hause weg, gelten Wetter, Motorrad-Check,
+   Warnungen und Spritpreise für den aktuellen Ort. Zu Hause und am PC bleibt alles beim Ort aus den Einstellungen. */
+let POS = null, posZeit = 0;
+const posQS = (erst) => POS ? `${erst ? "?" : "&"}lat=${POS.lat.toFixed(3)}&lon=${POS.lon.toFixed(3)}` : "";
+function km(a, b, c, d){ const r = x => x*Math.PI/180, R = 6371, dl = r(c-a), dn = r(d-b);
+  return 2*R*Math.asin(Math.sqrt(Math.sin(dl/2)**2 + Math.cos(r(a))*Math.cos(r(c))*Math.sin(dn/2)**2)); }
+function standortHolen(){
+  if (!MOBILE || DEMO || !navigator.geolocation || Date.now() - posZeit < 5*60e3) return Promise.resolve(false);
+  posZeit = Date.now();
+  return new Promise(ok => navigator.geolocation.getCurrentPosition(async p => {
+    const lat = p.coords.latitude, lon = p.coords.longitude, alt = POS ? POS.lat + "," + POS.lon : "";
+    if (CFG && km(lat, lon, CFG.lat, CFG.lon) <= 10) POS = null;
+    else {
+      const gleich = POS && km(lat, lon, POS.lat, POS.lon) < 2;
+      POS = {lat, lon, ort: gleich ? POS.ort : "", land: gleich ? POS.land : ""};
+      if (!gleich) try { const o = await api(`/api/ort?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}`); POS.ort = o.ort; POS.land = o.land; } catch(_){}
+    }
+    clock(); ok((POS ? POS.lat + "," + POS.lon : "") !== alt);
+  }, () => ok(false), {enableHighAccuracy:false, timeout:10000, maximumAge:2*60e3}));
 }
 
 /* ---------------- Wetter ---------------- */
@@ -465,7 +502,7 @@ const windDir = d => ["N","NO","O","SO","S","SW","W","NW"][Math.round(d/45)%8];
 
 async function loadWeather(force){
   try {
-    WX = await api("/api/wetter"+(force?"?neu":""));
+    WX = await api("/api/wetter"+(force?"?neu":"?")+posQS(false).replace(/^&/, force ? "&" : ""));
     renderWeather(); renderMoto();
   } catch(e){ $("#wetter").innerHTML = `<div class="err">Wetter nicht erreichbar: ${esc(e.message)}</div>`; $("#moto").innerHTML = ""; }
 }
@@ -611,6 +648,29 @@ function inspInfo(name, km){
   const c = diffM < 0 || (rest != null && rest <= 0) ? "abgelaufen" : diffM === 0 || (rest != null && rest <= 500) ? "faellig" : "";
   return {t:(c==="abgelaufen"?"⚠️ ":"🔧 ")+"Inspektion "+teile.join(" oder "), c};
 }
+/* To-do-Erinnerung direkt aus dem Kalender ändern: Text, Zeitpunkt, Erinnerung löschen oder To-do abhaken */
+window.todoErOeffnen = i => {
+  const t = TREG[i]; if (!t) return;
+  const it = (t.art === "t" ? STATE.todos : STATE.teile).find(x => x.id === t.id), e = it && (it.erinnerungen||[]).find(x => x.id === t.er);
+  if (!it || !e) return toast("Nicht mehr vorhanden");
+  const f = $("#todoErForm"); f.reset(); f.dataset.art = t.art; f.dataset.id = t.id; f.dataset.er = t.er;
+  $("#todoErH").textContent = t.art === "t" ? "🕒 To-do ändern" : "🕒 Teil ändern";
+  f.elements.text.value = t.art === "t" ? it.titel : it.name; f.elements.zeit.value = e.zeit.slice(0,16);
+  $("#todoErErledigt").textContent = t.art === "t" ? "✓ To-do erledigt" : "✓ Teil gekauft";
+  $("#todoErDlg").showModal();
+};
+function todoErAktion(was){
+  const f = $("#todoErForm"), art = f.dataset.art, id = f.dataset.id, er = f.dataset.er;
+  const text = f.elements.text.value.trim(), zeit = f.elements.zeit.value;
+  if (was === "speichern" && (!text || !zeit)) return toast("Bitte Text und Zeitpunkt ausfüllen");
+  save(s => { const it = (art === "t" ? s.todos : s.teile).find(x => x.id === id); if (!it) return;
+    if (was === "speichern") { if (art === "t") it.titel = text; else it.name = text;
+      const e = (it.erinnerungen||[]).find(x => x.id === er); if (e && e.zeit.slice(0,16) !== zeit) { e.zeit = zeit; delete e.gesendet; } }
+    if (was === "loeschen") it.erinnerungen = (it.erinnerungen||[]).filter(x => x.id !== er);
+    if (was === "erledigt") it.done = true; });
+  $("#todoErDlg").close();
+  toast(was === "speichern" ? "Gespeichert" : was === "loeschen" ? "Erinnerung gelöscht" : art === "t" ? "To-do erledigt ✓" : "Teil gekauft ✓");
+}
 window.tuevOeffnen = name => {
   const b = (CFG.motorraeder||[]).find(x => x.name === name) || {}, f = $("#tuevForm");
   f.reset(); f.dataset.fz = name; $("#tuevH").textContent = "TÜV – " + name;
@@ -669,8 +729,10 @@ window.addBikeTodo = (ev, bi) => { ev.preventDefault(); const inp = ev.target.qu
 
 /* ---------------- Warnungen ---------------- */
 async function loadWarnings(force){
+  const wh = $("#warnHinweis"); if (wh) wh.hidden = !imAusland();
+  if (imAusland()) { $("#warnbar").style.display = "none"; $("#warnbar").innerHTML = ""; return; }
   try {
-    const j = await api("/api/warnungen"+(force?"?neu":""));
+    const j = await api("/api/warnungen"+(force?"?neu":"?")+posQS(false).replace(/^&/, force ? "&" : ""));
     const bar = $("#warnbar");
     if (!j.warnungen?.length){ bar.style.display="none"; bar.innerHTML=""; return; }
     bar.style.display="block";
@@ -701,10 +763,10 @@ function todoTermine(){
   const out = [];
   (STATE.todos||[]).filter(t => !t.done).forEach(t => (t.erinnerungen||[]).forEach(e => { if (!e.zeit) return;
     const s = new Date(e.zeit), en = new Date(s.getTime() + 15*60e3), iso = d => `${dkey(d)}T${hm(d)}`;
-    out.push({titel:"🕒 " + t.titel, start: iso(s), ende: iso(en), ganztags:false, farbe:"#7c3aed", todo:true, punkt:true}); }));
+    out.push({titel:"🕒 " + t.titel, start: iso(s), ende: iso(en), ganztags:false, farbe:"#7c3aed", todo:true, punkt:true, art:"t", id:t.id, er:e.id}); }));
   (STATE.teile||[]).filter(p => !p.done).forEach(p => (p.erinnerungen||[]).forEach(e => { if (!e.zeit) return;
     const s = new Date(e.zeit), en = new Date(s.getTime() + 15*60e3), iso = d => `${dkey(d)}T${hm(d)}`;
-    out.push({titel:"🕒 " + p.name, start: iso(s), ende: iso(en), ganztags:false, farbe:"#7c3aed", todo:true, punkt:true}); }));
+    out.push({titel:"🕒 " + p.name, start: iso(s), ende: iso(en), ganztags:false, farbe:"#7c3aed", todo:true, punkt:true, art:"p", id:p.id, er:e.id}); }));
   return out;
 }
 window.renderWoche = () => {
@@ -717,7 +779,7 @@ window.renderWoche = () => {
     // mehrtaegige Ganztags-Termine auf alle Tage verteilen
     (j.termine||[]).filter(t=>t.ganztags).forEach(t => { let d = parseLocal(t.start.slice(0,10)); const e = parseLocal(t.ende.slice(0,10)); d.setDate(d.getDate()+1); while (d < e){ (byDay[dkey(d)] ||= []).push(t); d.setDate(d.getDate()+1);} });
     const now = new Date(); let html = "";
-    const evHtml = (t, tm, past) => `<div class="ev ${past?"past":""} ${t.href?"klick":""}" ${t.href?`onclick="event.stopPropagation();terminBearbeiten(${tReg(t)})" title="Termin ändern"`:""} style="border-left-color:${esc(t.farbe||"#3b82f6")}"><span class="tm">${tm}</span><div><div>${esc(t.titel)}</div>${t.ort?`<div class="o">📍 ${esc(t.ort)}</div>`:""}</div></div>`;
+    const evHtml = (t, tm, past) => `<div class="ev ${past?"past":""} ${t.href||t.todo?"klick":""}" ${t.todo?`onclick="event.stopPropagation();todoErOeffnen(${tReg(t)})" title="To-do bzw. Erinnerung ändern"`:t.href?`onclick="event.stopPropagation();terminBearbeiten(${tReg(t)})" title="Termin ändern"`:""} style="border-left-color:${esc(t.farbe||"#3b82f6")}"><span class="tm">${tm}</span><div><div>${esc(t.titel)}</div>${t.ort?`<div class="o">📍 ${esc(t.ort)}</div>`:""}</div></div>`;
     /* Heute: die nächsten 24 Stunden als Stundenraster */
     {
       const key = dkey(now), ft = {...feiertage(now.getFullYear())}[key], ganz = [];
@@ -943,6 +1005,14 @@ window.clearBought = () => save(s => { s.teile = s.teile.filter(p => p.done ? s.
 
 /* ---------------- Versionsverlauf ---------------- */
 const VERLAUF = [
+  ["V2.63", "26.12.2026", [
+    "Kalender: To-do-Erinnerungen (🕒) antippen, um Text oder Uhrzeit zu ändern, die Erinnerung zu löschen oder das To-do abzuhaken",
+    "iPhone: Kopfzeile (Uhr, Datum, Beleg, Neu laden, Einstellungen) wieder in einer Zeile",
+    "iPhone unterwegs: mehr als 10 km von zu Hause gelten Wetter, Motorrad-Check, Warnungen und Spritpreise für den aktuellen Standort (außerhalb Deutschlands: Unwetterwarnungen „nicht verfügbar“); am iPhone 📍🗺️ mit Ort in der Kopfzeile und in den Kacheln Wetter, Motorrad-Check und Spritpreise (auch zu Hause); zu Hause und am PC bleibt es beim eingestellten Ort",
+    "Fenster (Einstellungen, Termin, Beleg …) schließen sich mit einem Klick daneben auf den Hintergrund – wie Abbrechen",
+    "Neuer Termin: erkennt den iPhone-Standardkalender auch, wenn er „Calendar“ heißt – steht vorn und ist vorausgewählt",
+    "Spritpreise im Ausland (iPhone mit Standort): Frankreich, Spanien und Österreich aus den offiziellen Preisquellen, günstigste zuerst; andere Länder „nicht verfügbar“",
+    "Einstellungen: eigener Umkreis für Spritpreise zu Hause (höchstens 25 km) und im Ausland (Standard 50 km)"]],
   ["V2.62", "26.12.2026", [
     "Kalender: Erinnerungen (🕒) an To-dos und Teile erscheinen lila im Dashboard-Kalender (24 Stunden, Woche, Monat) – nicht im iPhone-Kalender",
     "Neuer Termin: Kalender „Kalender“ steht vorn und ist vorausgewählt, Feuerwehr, Privat, Arbeit usw. wählbar",
@@ -1220,13 +1290,15 @@ function renderApps(){
 
 /* ---------------- Sprit & Aktien ---------------- */
 async function loadFuel(force){
+  const aus = imAusland();
   try {
-    const j = await api("/api/sprit"+(force?"?neu":""));
+    const j = await api("/api/sprit"+(force?"?neu":"?")+posQS(false).replace(/^&/, force ? "&" : "")+(aus ? "&land="+encodeURIComponent(POS.land) : ""));
+    if (aus && !j.verfuegbar){ $("#sprit").innerHTML = `<div class="empty">Nicht verfügbar.</div>`; $("#spritSorte").textContent = ""; return; }
     if (!j.eingerichtet){ $("#sprit").innerHTML = `<div class="muted small">Braucht einen kostenlosen Tankerkönig-Schlüssel – in den <button class="link" onclick="openCfg()">Einstellungen</button> eintragen.</div>`; $("#spritSorte").textContent=""; return; }
-    $("#spritSorte").textContent = {e5:"Super E5",e10:"Super E10",diesel:"Diesel"}[j.sorte];
+    $("#spritSorte").textContent = j.ausland ? (j.sorte==="diesel" ? "Diesel" : j.land==="AT" ? "Super 95" : {e5:"SP95",e10:"E10"}[j.sorte]) : {e5:"Super E5",e10:"Super E10",diesel:"Diesel"}[j.sorte];
     const fmt = p => { const s = p.toFixed(3); return `${s.slice(0,-1)}<sup>${s.slice(-1)}</sup> €`; };
     const cheapest = Math.min(...j.tankstellen.map(s=>s.preis));
-    $("#sprit").innerHTML = j.tankstellen.length ? `<div class="lst">${j.tankstellen.map(s=>`<div class="it"><button class="star ${s.fav?"on":""}" onclick="toggleFav('${esc(s.id)}')" title="${s.fav?"Favorit entfernen":"Als Favorit merken"}">${s.fav?"★":"☆"}</button><div class="n"><b>${s.preis===cheapest?"🥇 ":""}${esc(s.name)}${s.orlen?' <span title="ORLEN-Gruppe – Gutscheinkarte gilt hier">💳</span>':""}</b><small>${esc(s.ort)} · ${(s.km??0).toFixed(1)} km</small></div><span class="price">${fmt(s.preis)}</span><a class="ibtn" target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${s.lat},${s.lng}" title="Route">🧭</a></div>`).join("")}</div>` : `<div class="muted small">Gerade keine offene Tankstelle im Umkreis.</div>`;
+    $("#sprit").innerHTML = j.tankstellen.length ? `<div class="lst">${j.tankstellen.map(s=>`<div class="it">${j.ausland?"":`<button class="star ${s.fav?"on":""}" onclick="toggleFav('${esc(s.id)}')" title="${s.fav?"Favorit entfernen":"Als Favorit merken"}">${s.fav?"★":"☆"}</button>`}<div class="n"><b>${s.preis===cheapest?"🥇 ":""}${esc(s.name)}${s.orlen?' <span title="ORLEN-Gruppe – Gutscheinkarte gilt hier">💳</span>':""}</b><small>${esc(s.ort)} · ${(s.km??0).toFixed(1)} km</small></div><span class="price">${fmt(s.preis)}</span><a class="ibtn" target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${s.lat},${s.lng}" title="Route">🧭</a></div>`).join("")}</div>${j.ausland?`<div class="muted small" style="margin-top:6px">${esc(j.land_name)} · Umkreis ${j.radius} km · Quelle: ${esc(j.quelle)}</div>`:""}` : `<div class="muted small">Gerade keine ${j.ausland?"Tankstelle mit Preis im Umkreis von "+j.radius+" km":"offene Tankstelle im Umkreis"}.</div>`;
   } catch(e){ $("#sprit").innerHTML = `<div class="err">Spritpreise: ${esc(e.message)}</div>`; }
 }
 window.toggleFav = async id => {
@@ -1271,12 +1343,12 @@ async function loadBlutdruck(force){
 /* ---------------- Einstellungen ---------------- */
 window.openCfg = () => { pushStatus();
   const f = $("#cfgForm");
-  ["ort","lat","lon","apple_id","moto_min_temp","moto_max_boe","moto_max_regen_prob","sprit_sorte","sprit_radius"].forEach(k => f.elements[k].value = CFG[k] ?? "");
+  ["ort","lat","lon","apple_id","moto_min_temp","moto_max_boe","moto_max_regen_prob","sprit_sorte","sprit_radius","sprit_radius_ausland"].forEach(k => f.elements[k].value = CFG[k] ?? "");
   f.elements.apple_pw.value = ""; f.elements.apple_pw.placeholder = CFG.hat_apple_pw ? "•••••• gespeichert (leer lassen = behalten)" : "xxxx-xxxx-xxxx-xxxx";
   f.elements.tankerkoenig_key.value = ""; f.elements.tankerkoenig_key.placeholder = CFG.hat_tankerkoenig_key ? "•••••• gespeichert" : "";
   const kalOpts = (sel, val, leer) => (leer ? `<option value="">${leer}</option>` : "") + (window.KAL||[]).map(k => `<option ${k.name===val?"selected":""}>${esc(k.name)}</option>`).join("");
   $("#icsZiel").innerHTML = kalOpts(null, CFG.ics_ziel, "automatisch (Feuerwehr)");
-  $("#terminKalStd").innerHTML = kalOpts(null, CFG.termin_kalender, "„Kalender“ (Standard)");
+  $("#terminKalStd").innerHTML = kalOpts(null, CFG.termin_kalender, "Standardkalender („Calendar“ / „Kalender“)");
   f.elements.ics_intervall_tage.value = String(CFG.ics_intervall_tage || 7);
   f.elements.ics_links.value = ""; f.elements.ics_links.placeholder = CFG.ics_anzahl ? `${CFG.ics_anzahl} Link(s) gespeichert` : "https://calsync.alamos-gmbh.com/…/cal.ics";
   icsStatusText();
@@ -1296,7 +1368,7 @@ $("#cfgDlg").addEventListener("close", async () => {
   const f = $("#cfgForm"), num = k => Number(String(f.elements[k].value).replace(",", "."));
   const data = { ort: f.elements.ort.value.trim(), lat: num("lat"), lon: num("lon"), apple_id: f.elements.apple_id.value.trim(),
     apple_pw: f.elements.apple_pw.value.replace(/\s/g,""), tankerkoenig_key: f.elements.tankerkoenig_key.value.trim(),
-    sprit_sorte: f.elements.sprit_sorte.value, sprit_radius: num("sprit_radius"),
+    sprit_sorte: f.elements.sprit_sorte.value, sprit_radius: num("sprit_radius"), sprit_radius_ausland: num("sprit_radius_ausland"),
     moto_min_temp: num("moto_min_temp"), moto_max_boe: num("moto_max_boe"), moto_max_regen_prob: num("moto_max_regen_prob"),
     ics_links: f.elements.ics_links.value.trim(), ics_ziel: f.elements.ics_ziel.value, ics_intervall_tage: Number(f.elements.ics_intervall_tage.value),
     termin_kalender: f.elements.termin_kalender.value, finanz_url: f.elements.finanz_url.value.trim(),
@@ -1391,8 +1463,10 @@ function terminOeffnen(tag){
   $("#terminHint").textContent = "Der Termin landet direkt in deinem iPhone-Kalender.";
   f.elements.datum.value = tag || dkey(new Date());
   // „Kalender“ steht vorn und ist vorausgewählt (es sei denn, in den Einstellungen ist ein anderer gewählt); Feuerwehr, Privat, Arbeit … wählst du bei Bedarf
-  const kals = (window.KAL||[]).filter(k=>!k.aus).map(k => k.name).sort((a,b) => (b === "Kalender") - (a === "Kalender") || a.localeCompare(b, "de"));
-  const std = kals.includes(CFG.termin_kalender) ? CFG.termin_kalender : kals.includes("Kalender") ? "Kalender" : kals[0];
+  // iCloud nennt den Standardkalender je nach Sprache „Kalender“ oder „Calendar“
+  const istStd = n => /^(kalender|calendar|home|zuhause)$/i.test(n.trim());
+  const kals = (window.KAL||[]).filter(k=>!k.aus).map(k => k.name).sort((a,b) => (istStd(b) - istStd(a)) || a.localeCompare(b, "de"));
+  const std = kals.includes(CFG.termin_kalender) ? CFG.termin_kalender : kals.find(istStd) || kals[0];
   $("#terminKal").innerHTML = kals.map(n => `<option ${n===std?"selected":""}>${esc(n)}</option>`).join("") || "<option>Kalender</option>";
   $("#terminZeit").hidden = false; fillEr(false); $("#terminDlg").showModal(); f.elements.titel.focus();
 }
@@ -1437,6 +1511,16 @@ $("#terminDlg").addEventListener("close", async () => {
   HTMLDialogElement.prototype.showModal = function(){ const war = this.open; orig.apply(this, arguments); if (!war){ sperren(); this.addEventListener("close", freigeben, {once:true}); } };
 })();
 
+/* Klick neben ein Fenster (auf den abgedunkelten Hintergrund) = Abbrechen, wie Escape.
+   Nur wenn Drücken UND Loslassen außerhalb liegen – so schließt sich nichts, wenn man beim Markieren aus dem Fenster rutscht. */
+(() => {
+  let start = null;
+  const aussen = (d, e) => { const r = d.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
+  document.addEventListener("pointerdown", e => { const d = e.target; start = d instanceof HTMLDialogElement && d.open && aussen(d, e) ? d : null; }, true);
+  document.addEventListener("pointerup", e => { const d = start; start = null;
+    if (d && e.target === d && d.open && aussen(d, e)) d.close("cancel"); }, true);
+})();
+
 /* ---------------- Kalender (Monatsansicht) ---------------- */
 let kalMonat = null, kalGew = null, kalDaten = [];
 function kalStart(){ const m = new Date(kalMonat.getFullYear(), kalMonat.getMonth(), 1); m.setDate(m.getDate() - ((m.getDay() + 6) % 7)); return m; }
@@ -1472,7 +1556,7 @@ function kalRender(){
     + (kalLaedt ? `<div class="muted small" style="margin:4px 0">Lade Termine vom iPhone-Kalender …</div>` : "")
     + (list.map(t => { const a = parseLocal(t.start), e = parseLocal(t.ende);
         const tm = t.ganztags ? "ganztägig" : t.punkt ? hm(a) : hm(a) + (e > a ? "–" + hm(e) : "");
-        return `<div class="ev ${t.href?"klick":""}" ${t.href?`onclick="terminBearbeiten(${tReg(t)})" title="Termin ändern"`:""} style="border-left-color:${esc(t.farbe||"#3b82f6")}"><span class="tm">${tm}</span><div><div>${esc(t.titel)}</div>${t.ort?`<div class="o">📍 ${esc(t.ort)}</div>`:""}<div class="o">${esc(t.kalender||"")}${t.serie?" · Serie":""}${t.alamos?" · Alamos":""}</div></div></div>`; }).join("") || (kalLaedt ? "" : `<div class="empty">Keine Termine.</div>`));
+        return `<div class="ev ${t.href||t.todo?"klick":""}" ${t.todo?`onclick="todoErOeffnen(${tReg(t)})" title="To-do bzw. Erinnerung ändern"`:t.href?`onclick="terminBearbeiten(${tReg(t)})" title="Termin ändern"`:""} style="border-left-color:${esc(t.farbe||"#3b82f6")}"><span class="tm">${tm}</span><div><div>${esc(t.titel)}</div>${t.ort?`<div class="o">📍 ${esc(t.ort)}</div>`:""}<div class="o">${esc(t.kalender||"")}${t.serie?" · Serie":""}${t.alamos?" · Alamos":""}</div></div></div>`; }).join("") || (kalLaedt ? "" : `<div class="empty">Keine Termine.</div>`));
 }
 /* Monate werden im Browser zwischengespeichert; die Nachbarmonate lädt das Dashboard im Hintergrund vor,
    damit Blättern sofort geht. Antworten, die zu spät kommen (schon weitergeblättert), werden verworfen. */
@@ -1517,7 +1601,11 @@ window.kalSpringe = m => { kalMonat = new Date(kalWahlJahr, m, 1); kalGew = dkey
 $("#kalTitel").addEventListener("click", () => { const b = $("#kalWahlBox"); if (b.hidden) { kalWahlJahr = kalMonat.getFullYear(); kalWahlRender(); b.hidden = false; } else b.hidden = true; });
 
 /* ---------------- Start ---------------- */
-function refreshAll(force){ loadWeather(force); loadWarnings(force); loadCalendar(force); loadFuel(force); loadStocks(force); loadState(); loadVorrat(force); loadBlutdruck(force); }
+function refreshAll(force){ loadWeather(force); loadWarnings(force); loadCalendar(force); loadFuel(force); loadStocks(force); loadState(); loadVorrat(force); loadBlutdruck(force); ortPruefen(); }
+// Standort am iPhone prüfen; hat er sich geändert (unterwegs ↔ zu Hause), Wetter, Warnungen und Sprit für den neuen Ort laden
+// Spritpreise (Tankerkönig) und amtliche Warnungen (DWD) gibt es nur für Deutschland
+const imAusland = () => !!(POS && POS.land && POS.land !== "DE");
+function ortPruefen(){ standortHolen().then(neu => { if (neu) { loadWeather(false); loadWarnings(false); loadFuel(false); } }); }
 $("#btnNeu").addEventListener("click", () => { refreshAll(true); toast("Wird neu geladen …"); });
 $("#kalNeu").addEventListener("click", () => { $("#woche").innerHTML = `<span class="muted">Gleiche ab …</span>`; loadCalendar(true); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshAll(false); });
@@ -1527,7 +1615,7 @@ async function start(){
   try { if (location.protocol === "file:") throw 0; const r = await fetch("/api/ping"); if (!r.ok) throw 0; const j = await r.json(); if (!j.ok) throw 0; }
   catch(_){ DEMO = true; $("#demo").hidden = false; }
   CFG = await api("/api/config");
-  clock(); setInterval(clock, 15000);
+  clock(); setInterval(clock, 15000); setInterval(ortPruefen, 10*60e3);
   if (location.pathname === "/callback") await spCallback();
   renderApps(); renderRadio(); renderFinanzLink(); spInit();
   refreshAll(false);
@@ -1552,6 +1640,8 @@ function demoApi(path, body){
   if (p === "/api/wetter") return ok(demoWeather());
   if (p === "/api/warnungen") return ok({warnungen:[{titel:"Amtliche WARNUNG vor STURMBÖEN", text:"Es treten Sturmböen mit Geschwindigkeiten um 70 km/h aus westlicher Richtung auf.", stufe:"moderate", von:new Date().toISOString(), bis:new Date(Date.now()+8*36e5).toISOString()}]});
   if (p === "/api/kalender") return ok(demoCal());
+  if (p === "/api/sprit" && /land=(FR|ES|AT)/.test(path)){ const land = path.match(/land=(\w\w)/)[1]; return ok({eingerichtet:true, verfuegbar:true, ausland:true, land, land_name:{FR:"Frankreich",ES:"Spanien",AT:"Österreich"}[land], quelle:{FR:"prix-carburants.gouv.fr",ES:"Ministerio (geoportal)",AT:"E-Control"}[land], radius:DEMO_CFG.sprit_radius_ausland||50, sorte:"e5", tankstellen:[{id:"x1",name:"Intermarché",ort:"Route de Lyon 12, Exemple",preis:1.689,km:12.4,lat:45,lng:5},{id:"x2",name:"Leclerc",ort:"Av. de Paris 3, Exemple",preis:1.709,km:31.0,lat:45,lng:5},{id:"x3",name:"Total",ort:"Rue Centrale 8, Exemple",preis:1.859,km:2.1,lat:45,lng:5}]}); }
+  if (p === "/api/sprit" && /land=/.test(path)) return ok({eingerichtet:true, verfuegbar:false, tankstellen:[]});
   if (p === "/api/sprit"){ const favs = DEMO_CFG.sprit_favoriten||[]; const all = [{id:"s1",name:"Hoyer",ort:"Luhdorfer Str. 2, Winsen",preis:1.689,km:4.1,lat:53.36,lng:10.2},{id:"s2",name:"Aral",ort:"Lüneburger Str. 44, Winsen",preis:1.719,km:5.3,lat:53.35,lng:10.21},{id:"s3",name:"Shell",ort:"Hamburger Str. 1, Winsen",preis:1.749,km:5.0,lat:53.36,lng:10.22},{id:"s4",name:"Star",ort:"Bahnhofstr. 10, Winsen",preis:1.759,km:5.6,lat:53.35,lng:10.22,orlen:true},{id:"s5",name:"Esso",ort:"Elbuferstr. 3, Drennhausen",preis:1.779,km:3.2,lat:53.40,lng:10.18}];
     return ok({eingerichtet:true, sorte:"e5", tankstellen:[...all.filter(s=>favs.includes(s.id)).map(s=>({...s,fav:true})), ...all.filter(s=>!favs.includes(s.id)).slice(0,4).map(s=>({...s,fav:false}))]}); }
   if (p === "/api/aktien") return ok({aktien:[{name:"Beiersdorf",symbol:"BEI.DE",kurs:118.45,waehrung:"EUR",prozent:0.84},{name:"Hensoldt",symbol:"HAG.DE",kurs:71.2,waehrung:"EUR",prozent:-1.37}]});
@@ -1567,8 +1657,8 @@ function demoApi(path, body){
   if (p === "/api/radio/suche") return ok({sender:[{name:"ffn 80902000",url:"",info:"MP3 192"},{name:"radio ffn",url:"",info:"AAC 128"},{name:"ffn 90er",url:"",info:"MP3 192"}]});
   return Promise.reject(new Error("unbekannt"));
 }
-const DEMO_CFG = {ort:"Laßrönne", lat:53.392, lon:10.158, moto_min_temp:10, moto_max_boe:50, moto_max_regen_prob:40, sprit_sorte:"e5", sprit_radius:10, sprit_favoriten:["s5"], motorraeder:[{name:"CF Moto",tuev:"2026-12"},{name:"Z650",tuev:"2026-11"},{name:"Auto Mama",tuev:"2027-06"}],
-  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", radio_zuletzt:[{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"},{name:"NDR 2",url:"https://x.example/ndr2"},{name:"Radio Hamburg",url:"https://x.example/rhh"}], hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-abcd…/cal.ics","…/private-wxyz…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V2.62"};
+const DEMO_CFG = {ort:"Laßrönne", lat:53.392, lon:10.158, moto_min_temp:10, moto_max_boe:50, moto_max_regen_prob:40, sprit_sorte:"e5", sprit_radius:10, sprit_radius_ausland:50, sprit_favoriten:["s5"], motorraeder:[{name:"CF Moto",tuev:"2026-12"},{name:"Z650",tuev:"2026-11"},{name:"Auto Mama",tuev:"2027-06"}],
+  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", radio_zuletzt:[{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"},{name:"NDR 2",url:"https://x.example/ndr2"},{name:"Radio Hamburg",url:"https://x.example/rhh"}], hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-abcd…/cal.ics","…/private-wxyz…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V2.63"};
 let DEMO_STATE = {rev:1, todos:[
   {id:"a1", titel:"Klingel draußen reparieren", prio:"hoch", done:false},
   {id:"a2", titel:"Kameras im Außenbereich montieren", prio:"hoch", done:false},

@@ -33,7 +33,7 @@ PORT = int(os.environ.get("PORT", "8090"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 VORRAT_URL = os.environ.get("VORRAT_URL", "http://127.0.0.1:8080")
 BLUTDRUCK_URL = os.environ.get("BLUTDRUCK_URL", "http://127.0.0.1:8000")
-VERSION = "V2.62"
+VERSION = "V2.63"
 UA = "Dashboard-Homeserver/1.0 (privat)"
 
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
@@ -50,6 +50,7 @@ DEFAULT_CONFIG = {
     "tankerkoenig_key": "",
     "sprit_sorte": "e5",
     "sprit_radius": 10,
+    "sprit_radius_ausland": 50,  # Umkreis im Ausland (Frankreich, Spanien, Österreich)
     "sprit_favoriten": [],   # IDs der Lieblings-Tankstellen
     "aktien": [
         {"symbol": "BEI.DE", "name": "Beiersdorf"},
@@ -140,9 +141,30 @@ def cached(key, seconds, fn, force=False):
 
 
 # ---------------------------------------------------------------- Wetter
+def standort(cfg, qs):
+    """Unterwegs schickt das iPhone seinen Standort mit (?lat=&lon=). Gibt (cfg-Kopie, Cache-Zusatz) zurück."""
+    try:
+        lat, lon = float(qs.get("lat", [""])[0]), float(qs.get("lon", [""])[0])
+    except ValueError:
+        return cfg, ""
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        return cfg, ""
+    c = dict(cfg)
+    c.update(lat=round(lat, 3), lon=round(lon, 3), unterwegs=True)
+    return c, f"-{lat:.2f},{lon:.2f}"
+
+
+def ort_name(lat, lon):
+    d = http_get_json("https://nominatim.openstreetmap.org/reverse?" + urllib.parse.urlencode(
+        {"lat": lat, "lon": lon, "format": "json", "zoom": 10, "accept-language": "de"}))
+    a = d.get("address") or {}
+    name = a.get("city") or a.get("town") or a.get("village") or a.get("municipality") or a.get("county") or ""
+    return {"ort": name, "land": (a.get("country_code") or "").upper()}
+
+
 def fetch_weather(cfg):
     q = {
-        "latitude": cfg["lat"], "longitude": cfg["lon"], "timezone": "Europe/Berlin",
+        "latitude": cfg["lat"], "longitude": cfg["lon"], "timezone": "auto" if cfg.get("unterwegs") else "Europe/Berlin",
         "forecast_days": 4, "past_days": 1, "wind_speed_unit": "kmh",
         "current": "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,"
                    "wind_speed_10m,wind_gusts_10m,wind_direction_10m,precipitation,is_day,"
@@ -333,8 +355,8 @@ def pick_calendar(kalender, wunsch, fallback_hint=""):
             return url, name
     if not kalender:
         raise RuntimeError("Kein Kalender gefunden")
-    for url, name, _ in kalender:  # ohne Wunsch: der Standardkalender „Kalender“ statt einfach des ersten
-        if name == "Kalender":
+    for url, name, _ in kalender:  # ohne Wunsch: der Standardkalender („Kalender“/„Calendar“) statt einfach des ersten
+        if name.strip().lower() in ("kalender", "calendar", "home", "zuhause"):
             return url, name
     return kalender[0][0], kalender[0][1]
 
@@ -1223,7 +1245,8 @@ def _orlen(s):
 def fetch_fuel(cfg):
     if not cfg.get("tankerkoenig_key"):
         return {"eingerichtet": False, "tankstellen": []}
-    q = {"lat": cfg["lat"], "lng": cfg["lon"], "rad": cfg.get("sprit_radius", 10),
+    rad = max(1, min(25, float(cfg.get("sprit_radius") or 10)))  # Tankerkönig erlaubt höchstens 25 km
+    q = {"lat": cfg["lat"], "lng": cfg["lon"], "rad": rad,
          "sort": "dist", "type": "all", "apikey": cfg["tankerkoenig_key"]}
     d = http_get_json("https://creativecommons.tankerkoenig.de/json/list.php?" + urllib.parse.urlencode(q))
     if not d.get("ok"):
@@ -1243,6 +1266,107 @@ def fetch_fuel(cfg):
     fav = [dict(s, fav=True) for s in st if s["id"] in favs]
     rest = [dict(s, fav=False) for s in st if s["id"] not in favs][:5]
     return {"eingerichtet": True, "sorte": sorte, "tankstellen": fav + rest}
+
+
+# ---------------- Spritpreise im Ausland (offizielle, kostenlose Quellen) ----------------
+SPRIT_LAENDER = {"FR": "Frankreich", "ES": "Spanien", "AT": "Österreich"}
+SPRIT_QUELLE = {"FR": "prix-carburants.gouv.fr", "ES": "Ministerio (geoportal)", "AT": "E-Control"}
+
+
+def _km(lat1, lon1, lat2, lon2):
+    import math
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
+    return 6371 * 2 * math.asin(math.sqrt(a))
+
+
+def _num(v):
+    if isinstance(v, (int, float)):
+        return float(v)
+    try:
+        return float(str(v).strip().replace(",", "."))
+    except (TypeError, ValueError):
+        return None
+
+
+def _sprit_fr(lat, lon, rad, sorte):
+    feld = {"e5": "sp95_prix", "e10": "e10_prix", "diesel": "gazole_prix"}[sorte]
+    q = {"where": f"within_distance(geom, geom'POINT({lon} {lat})', {int(rad)}km) and {feld} is not null",
+         "order_by": f"{feld} asc", "limit": 100}
+    d = http_get_json("https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/"
+                      "prix-des-carburants-en-france-flux-instantane-v2/records?" + urllib.parse.urlencode(q), timeout=20)
+    out = []
+    for r in d.get("results", []):
+        g = r.get("geom") or {}
+        la, lo = _num(g.get("lat")), _num(g.get("lon"))
+        if la is None or lo is None:  # Ersatz: Koordinaten mal 100000
+            la, lo = _num(r.get("latitude")), _num(r.get("longitude"))
+            if la is None or lo is None:
+                continue
+            if abs(la) > 90:
+                la, lo = la / 100000, lo / 100000
+        preis = _num(r.get(feld))
+        if not preis:
+            continue
+        ville = (r.get("ville") or "").title()
+        out.append({"id": f"fr{r.get('id')}", "name": ville or "Tankstelle",
+                    "ort": f"{(r.get('adresse') or '').title()}, {r.get('cp') or ''} {ville}".strip(", "),
+                    "preis": preis, "lat": la, "lng": lo})
+    return out
+
+
+def _es_alle():
+    return http_get_json("https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/",
+                         headers={"Accept": "application/json"}, timeout=40)
+
+
+def _sprit_es(lat, lon, rad, sorte):
+    feld = {"e5": "Precio Gasolina 95 E5", "e10": "Precio Gasolina 95 E10", "diesel": "Precio Gasoleo A"}[sorte]
+    d = cached("sprit-es-alle", 1800, _es_alle)  # ganz Spanien, 30 Min. gemerkt
+    out = []
+    for r in d.get("ListaEESSPrecio", []):
+        la, lo, preis = _num(r.get("Latitud")), _num(r.get("Longitud (WGS84)")), _num(r.get(feld))
+        if la is None or lo is None or not preis or abs(la - lat) > rad / 100 or abs(lo - lon) > rad / 60:
+            continue
+        loc = (r.get("Localidad") or "").title()
+        out.append({"id": f"es{r.get('IDEESS')}", "name": (r.get("Rótulo") or "Gasolinera").strip().title(),
+                    "ort": f"{(r.get('Dirección') or '').title()}, {loc}".strip(", "),
+                    "preis": preis, "lat": la, "lng": lo})
+    return out
+
+
+def _sprit_at(lat, lon, rad, sorte):
+    typ = "DIE" if sorte == "diesel" else "SUP"  # Österreich: Super 95 (kein eigenes E10/E5)
+    d = http_get_json("https://api.e-control.at/sprit/1.0/search/gas-stations/by-address?" + urllib.parse.urlencode(
+        {"latitude": lat, "longitude": lon, "fuelType": typ, "includeClosed": "false"}), timeout=20)
+    out = []
+    for r in d if isinstance(d, list) else []:
+        loc = r.get("location") or {}
+        preis = next((_num(p.get("amount")) for p in (r.get("prices") or []) if p.get("fuelType") == typ), None)
+        la, lo = _num(loc.get("latitude")), _num(loc.get("longitude"))
+        if not preis or la is None or lo is None:
+            continue
+        out.append({"id": f"at{r.get('id')}", "name": (r.get("name") or "Tankstelle").strip(),
+                    "ort": f"{loc.get('address') or ''}, {loc.get('postalCode') or ''} {loc.get('city') or ''}".strip(", "),
+                    "preis": preis, "lat": la, "lng": lo})
+    return out
+
+
+def fetch_fuel_ausland(cfg, land):
+    sorte = cfg.get("sprit_sorte", "e5")
+    rad = max(1, min(100, float(cfg.get("sprit_radius_ausland") or 50)))
+    if land not in SPRIT_LAENDER:
+        return {"eingerichtet": True, "verfuegbar": False, "land": land, "tankstellen": []}
+    lat, lon = cfg["lat"], cfg["lon"]
+    roh = {"FR": _sprit_fr, "ES": _sprit_es, "AT": _sprit_at}[land](lat, lon, rad, sorte)
+    st = []
+    for s in roh:
+        s["km"] = round(_km(lat, lon, s["lat"], s["lng"]), 1)
+        if s["km"] <= rad and 0.5 < s["preis"] < 5:
+            st.append(dict(s, fav=False, orlen=False))
+    st.sort(key=lambda s: (s["preis"], s["km"]))
+    return {"eingerichtet": True, "verfuegbar": True, "ausland": True, "land": land, "land_name": SPRIT_LAENDER[land],
+            "quelle": SPRIT_QUELLE[land], "radius": rad, "sorte": sorte, "tankstellen": st[:6]}
 
 
 # ---------------- gettex-Kurse über onvista (wie im Finanztool) ----------------
@@ -1716,9 +1840,16 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/state":
                 return self.send(200, load_json(STATE_FILE, empty_state()))
             if u.path == "/api/wetter":
-                return self.send(200, cached("wetter", 900, lambda: fetch_weather(cfg), force))
+                c, k = standort(cfg, qs)
+                return self.send(200, cached("wetter" + k, 900, lambda: fetch_weather(c), force))
             if u.path == "/api/warnungen":
-                return self.send(200, cached("warn", 600, lambda: fetch_warnings(cfg), force))
+                c, k = standort(cfg, qs)
+                return self.send(200, cached("warn" + k, 600, lambda: fetch_warnings(c), force))
+            if u.path == "/api/ort":
+                c, k = standort(cfg, qs)
+                if not k:
+                    return self.send(400, {"fehler": "lat/lon fehlen"})
+                return self.send(200, cached("ort" + k, 7 * 86400, lambda: ort_name(c["lat"], c["lon"]), False))
             if u.path == "/api/kalender":
                 return self.send(200, cached("kal", 300, lambda: fetch_calendar(cfg), force))
             if u.path == "/api/kalender/bereich":
@@ -1730,7 +1861,11 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/geburtstage":
                 return self.send(200, cached("geb", 6 * 3600, lambda: fetch_birthdays(cfg), force))
             if u.path == "/api/sprit":
-                return self.send(200, cached("sprit", 600, lambda: fetch_fuel(cfg), force))
+                c, k = standort(cfg, qs)
+                land = re.sub(r"[^A-Z]", "", (qs.get("land", [""])[0] or "").upper())[:2]
+                if c.get("unterwegs") and land and land != "DE":
+                    return self.send(200, cached(f"sprit-{land}{k}", 600, lambda: fetch_fuel_ausland(c, land), force))
+                return self.send(200, cached("sprit" + k, 600, lambda: fetch_fuel(c), force))
             if u.path == "/api/aktien":
                 return self.send(200, cached("aktien", 55, lambda: fetch_stocks(cfg), force))
             if u.path == "/api/vorrat":
