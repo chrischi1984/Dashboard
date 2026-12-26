@@ -649,8 +649,9 @@ function inspInfo(name, km){
   return {t:(c==="abgelaufen"?"⚠️ ":"🔧 ")+"Inspektion "+teile.join(" oder "), c};
 }
 /* To-do-Erinnerung direkt aus dem Kalender ändern: Text, Zeitpunkt, Erinnerung löschen oder To-do abhaken */
-window.todoErOeffnen = i => {
-  const t = TREG[i]; if (!t) return;
+window.todoErOeffnen = i => { try { todoErOeffnen2(i); } catch(e){ toast("To-do lässt sich nicht öffnen: " + e.message); console.error(e); } };
+function todoErOeffnen2(i){
+  const t = TREG[i]; if (!t) return toast("Eintrag nicht gefunden – bitte neu laden");
   const it = (t.art === "t" ? STATE.todos : STATE.teile).find(x => x.id === t.id), e = it && (it.erinnerungen||[]).find(x => x.id === t.er);
   if (!it || !e) return toast("Nicht mehr vorhanden");
   const f = $("#todoErForm"); f.reset(); f.dataset.art = t.art; f.dataset.id = t.id; f.dataset.er = t.er;
@@ -658,7 +659,7 @@ window.todoErOeffnen = i => {
   f.elements.text.value = t.art === "t" ? it.titel : it.name; f.elements.zeit.value = e.zeit.slice(0,16);
   $("#todoErErledigt").textContent = t.art === "t" ? "✓ To-do erledigt" : "✓ Teil gekauft";
   $("#todoErDlg").showModal();
-};
+}
 function todoErAktion(was){
   const f = $("#todoErForm"), art = f.dataset.art, id = f.dataset.id, er = f.dataset.er;
   const text = f.elements.text.value.trim(), zeit = f.elements.zeit.value;
@@ -815,7 +816,7 @@ window.renderWoche = () => {
         const s = parseLocal(t.start), e = parseLocal(t.ende);
         const past = !t.ganztags && e < now;
         const tm = t.ganztags ? "ganztägig" : t.punkt ? hm(s) : (s.toDateString()===d.toDateString()? hm(s):"…")+(e>s && e.toDateString()===d.toDateString()?"–"+hm(e):"");
-        html += `<div class="ev ${past?"past":""} ${t.href?"klick":""}" ${t.href?`onclick="terminBearbeiten(${tReg(t)})" title="Termin ändern"`:""} style="border-left-color:${esc(t.farbe||"#3b82f6")}"><span class="tm">${tm}</span><div><div>${esc(t.titel)}</div>${t.ort?`<div class="o">📍 ${esc(t.ort)}</div>`:""}</div></div>`;
+        html += `<div class="ev ${past?"past":""} ${t.href||t.todo?"klick":""}" ${t.todo?`onclick="event.stopPropagation();todoErOeffnen(${tReg(t)})" title="To-do bzw. Erinnerung ändern"`:t.href?`onclick="terminBearbeiten(${tReg(t)})" title="Termin ändern"`:""} style="border-left-color:${esc(t.farbe||"#3b82f6")}"><span class="tm">${tm}</span><div><div>${esc(t.titel)}</div>${t.ort?`<div class="o">📍 ${esc(t.ort)}</div>`:""}</div></div>`;
       });
       html += `</div>`;
     }
@@ -1005,6 +1006,10 @@ window.clearBought = () => save(s => { s.teile = s.teile.filter(p => p.done ? s.
 
 /* ---------------- Versionsverlauf ---------------- */
 const VERLAUF = [
+  ["V2.64", "26.12.2026", [
+    "Kalender: To-do-Erinnerungen (🕒) lassen sich jetzt auch in der Wochenübersicht ab morgen antippen und ändern (ging bisher nur in den nächsten 24 Stunden und im Monat)",
+    "Einstellungen → Fahrzeuge: eine geänderte Zeile (Symbol, Name) wird auch ohne ✓ übernommen, wenn man direkt auf Speichern drückt",
+    "Einstellungen: oben steht immer die neueste Version (aus dem Verlauf); meldet der Server eine andere, steht sie in Klammern dahinter"]],
   ["V2.63", "26.12.2026", [
     "Kalender: To-do-Erinnerungen (🕒) antippen, um Text oder Uhrzeit zu ändern, die Erinnerung zu löschen oder das To-do abzuhaken",
     "iPhone: Kopfzeile (Uhr, Datum, Beleg, Neu laden, Einstellungen) wieder in einer Zeile",
@@ -1357,7 +1362,9 @@ window.openCfg = () => { pushStatus();
   f.elements.finanz_url.value = CFG.finanz_url || "";
   FZ_EDIT = (CFG.motorraeder||[]).map(b => ({...b, alt: b.name})); fzBearb = null; fzRender();
   f.elements.aktien.value = (CFG.aktien||[]).map(a => [a.symbol, a.isin, a.name].filter(Boolean).join(" ")).join("\n");
-  $("#cfgVer").textContent = CFG.version || "";
+  { const web = VERLAUF[0][0], srv = CFG.version || "";  // Oberfläche: neuester Eintrag im Verlauf
+    $("#cfgVer").textContent = web + (srv && srv !== web ? ` (Server ${srv})` : "");
+    $("#cfgVer").title = srv && srv !== web ? `Oberfläche ${web}, Server meldet ${srv} – server.py noch nicht neu gestartet? Klick: Versionsverlauf` : "Versionsverlauf anzeigen"; }
   const kal = window.KAL || [];
   $("#kalListe").innerHTML = kal.length ? `<label>Angezeigte Kalender</label>` + kal.map(k => `<label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" name="kal" value="${esc(k.name)}" ${k.aus?"":"checked"} style="width:18px"> <span style="width:10px;height:10px;border-radius:50%;background:${esc(k.farbe)}"></span>${esc(k.name)}</label>`).join("") : "";
   $("#cfgDlg").showModal();
@@ -1365,6 +1372,11 @@ window.openCfg = () => { pushStatus();
 $("#btnCfg").addEventListener("click", openCfg);
 $("#cfgDlg").addEventListener("close", async () => {
   if ($("#cfgDlg").returnValue !== "save") return;
+  { const f0 = $("#cfgForm");  // offene Fahrzeug-Zeile (✏️) mitspeichern, auch ohne ✓
+    if (fzBearb !== null && FZ_EDIT[fzBearb] && f0.elements.fz_name_e) { const n = f0.elements.fz_name_e.value.trim();
+      FZ_EDIT[fzBearb] = {...FZ_EDIT[fzBearb], ...(n ? {name: n} : {}), icon: f0.elements.fz_icon_e.value}; fzBearb = null; }
+    const nn = f0.elements.fz_name_neu?.value.trim();  // ausgefüllte Neu-Zeile ebenfalls übernehmen
+    if (nn && !FZ_EDIT.some(b => b.name.toLowerCase() === nn.toLowerCase())) FZ_EDIT.push({name: nn, icon: f0.elements.fz_icon_neu.value, tuev: ""}); }
   const f = $("#cfgForm"), num = k => Number(String(f.elements[k].value).replace(",", "."));
   const data = { ort: f.elements.ort.value.trim(), lat: num("lat"), lon: num("lon"), apple_id: f.elements.apple_id.value.trim(),
     apple_pw: f.elements.apple_pw.value.replace(/\s/g,""), tankerkoenig_key: f.elements.tankerkoenig_key.value.trim(),
@@ -1658,7 +1670,7 @@ function demoApi(path, body){
   return Promise.reject(new Error("unbekannt"));
 }
 const DEMO_CFG = {ort:"Laßrönne", lat:53.392, lon:10.158, moto_min_temp:10, moto_max_boe:50, moto_max_regen_prob:40, sprit_sorte:"e5", sprit_radius:10, sprit_radius_ausland:50, sprit_favoriten:["s5"], motorraeder:[{name:"CF Moto",tuev:"2026-12"},{name:"Z650",tuev:"2026-11"},{name:"Auto Mama",tuev:"2027-06"}],
-  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", radio_zuletzt:[{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"},{name:"NDR 2",url:"https://x.example/ndr2"},{name:"Radio Hamburg",url:"https://x.example/rhh"}], hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-abcd…/cal.ics","…/private-wxyz…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V2.63"};
+  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", radio_zuletzt:[{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"},{name:"NDR 2",url:"https://x.example/ndr2"},{name:"Radio Hamburg",url:"https://x.example/rhh"}], hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-abcd…/cal.ics","…/private-wxyz…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V2.64"};
 let DEMO_STATE = {rev:1, todos:[
   {id:"a1", titel:"Klingel draußen reparieren", prio:"hoch", done:false},
   {id:"a2", titel:"Kameras im Außenbereich montieren", prio:"hoch", done:false},
