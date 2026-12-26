@@ -110,6 +110,9 @@ a{color:var(--accent)}
 .wday h3{margin:0 0 4px;font-size:.95em;display:flex;gap:8px;align-items:baseline}
 .wday.today h3{color:var(--accent)}
 .ev{display:flex;gap:10px;align-items:flex-start;background:var(--tile2);border-radius:10px;padding:6px 10px;margin-bottom:4px;border-left:5px solid #3b82f6}
+.stunden{margin-top:4px}.stunde{display:grid;grid-template-columns:2.2em 1fr;gap:6px;min-height:22px;border-top:1px dashed var(--line);cursor:pointer;align-items:start}
+.stunde:hover{background:rgba(29,78,216,.05)}.stunde .sl{font-size:.75em;color:var(--mute);padding-top:3px;font-variant-numeric:tabular-nums}.stunde .ev{margin:2px 0}
+.stunde.jetzt{border-top:2px solid #dc2626}.stunde.jetzt .sl{color:#dc2626;font-weight:700}.std-tag{font-size:.75em;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.05em;margin:6px 0 2px}
 .ev.klick{cursor:pointer}.ev.klick:hover{filter:brightness(.96)}
 .kal-kopf{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.kal-kopf b{font-size:1.15em;min-width:9em;text-align:center}
 .kal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin-top:8px}
@@ -327,7 +330,7 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
       <label style="margin-top:10px">Neue Termine aus dem Dashboard in</label><select name="termin_kalender" id="terminKalStd"></select>
     </fieldset>
     <fieldset><legend>Motorrad-Check</legend>
-      <label>Motorräder – eins pro Zeile: Name und TÜV (Monat/Jahr)</label><textarea name="motorraeder" rows="2" placeholder="CF Moto 05/2027"></textarea>
+      <label>Fahrzeuge – eins pro Zeile (TÜV, Inspektion und Kilometerstand stellst du direkt in der Fahrzeugkarte ein)</label><textarea name="motorraeder" rows="2" placeholder="CF Moto"></textarea>
       <div class="hint">Zum Beispiel „CF Moto 05/2027“. Termine im Kalender mit dem Namen im Titel erscheinen automatisch beim Motorrad.</div>
       <div class="three"><div><label>Mindesttemperatur °C</label><input name="moto_min_temp" type="number"></div><div><label>Max. Böen km/h</label><input name="moto_max_boe" type="number"></div><div><label>Max. Regenrisiko %</label><input name="moto_max_regen_prob" type="number"></div></div>
     </fieldset>
@@ -356,6 +359,10 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
   <div class="dlg"><h3>📜 Versionsverlauf</h3><div id="verListe" style="max-height:65vh;overflow:auto"></div></div>
   <div class="foot"><button class="btn">Schließen</button></div>
 </form></dialog>
+<dialog id="tuevDlg"><form method="dialog" id="tuevForm"><div class="dlg"><h3 id="tuevH">TÜV</h3>
+  <div class="two"><div><label>Nächster TÜV (Monat)</label><input type="month" name="monat"></div><div><label>Alle … Monate</label><input name="iv" inputmode="numeric" placeholder="24"></div></div>
+  <div class="hint">„TÜV gemacht“ setzt den nächsten Termin auf diesen Monat plus Intervall (normal 24 Monate). Abweichend? Einfach den Monat oben korrigieren und speichern.</div>
+</div><div class="foot"><button type="button" class="btn sec2" style="margin-right:auto" onclick="tuevSpeichern(true)">✓ TÜV gemacht</button><button class="btn sec2" value="cancel" formnovalidate>Abbrechen</button><button type="button" class="btn" onclick="tuevSpeichern(false)">Speichern</button></div></form></dialog>
 <dialog id="inspDlg"><form method="dialog" id="inspForm"><div class="dlg"><h3 id="inspH">🔧 Inspektion</h3>
   <div class="hint" id="inspKm"></div>
   <div class="two"><div><label>Nächste Inspektion bis (Monat)</label><input type="month" name="monat"></div><div><label>oder bei Kilometerstand</label><input name="km" inputmode="numeric" placeholder="z. B. 24000"></div></div>
@@ -410,7 +417,7 @@ async function api(path, opts){
 
 /* ---------------- Layout ---------------- */
 const LAYOUTS = [
-  {min:2200, cols:[["t-wetter","t-moto"],["t-woche","t-todos"],["t-urlaub"],["t-musik","t-apps","t-blutdruck"],["t-sprit","t-vorrat","t-aktien"]]},
+  {min:2200, cols:[["t-wetter","t-moto"],["t-woche"],["t-urlaub"],["t-musik","t-apps","t-todos"],["t-sprit","t-vorrat","t-aktien","t-blutdruck"]]},
   {min:1400, cols:[["t-wetter","t-moto","t-sprit"],["t-woche","t-todos"],["t-urlaub","t-vorrat"],["t-musik","t-apps","t-blutdruck","t-aktien"]]},
   {min:900,  cols:[["t-wetter","t-moto","t-sprit","t-aktien"],["t-woche","t-todos","t-blutdruck"],["t-urlaub","t-musik","t-vorrat","t-apps"]]},
   {min:0,    cols:[["t-woche","t-todos","warnbar","t-wetter","t-moto","t-musik","t-apps","t-sprit","t-aktien","t-vorrat","t-blutdruck","t-urlaub"]]},  // Handy: Kalender, To-dos, Warnungen … Urlaub ganz unten
@@ -594,6 +601,21 @@ function inspInfo(name, km){
   const c = diffM < 0 || (rest != null && rest <= 0) ? "abgelaufen" : diffM === 0 || (rest != null && rest <= 500) ? "faellig" : "";
   return {t:(c==="abgelaufen"?"⚠️ ":"🔧 ")+"Inspektion "+teile.join(" oder "), c};
 }
+window.tuevOeffnen = name => {
+  const b = (CFG.motorraeder||[]).find(x => x.name === name) || {}, f = $("#tuevForm");
+  f.reset(); f.dataset.fz = name; $("#tuevH").textContent = "TÜV – " + name;
+  f.elements.monat.value = b.tuev || ""; f.elements.iv.value = b.tuev_iv || 24;
+  $("#tuevDlg").showModal();
+};
+async function tuevSpeichern(gemacht){
+  const f = $("#tuevForm"), name = f.dataset.fz, iv = parseInt(f.elements.iv.value) || 24;
+  let monat = f.elements.monat.value || "";
+  if (gemacht) { const n = new Date(); n.setDate(1); n.setMonth(n.getMonth() + iv); monat = n.getFullYear()+"-"+String(n.getMonth()+1).padStart(2,"0"); }
+  const liste = (CFG.motorraeder||[]).map(b => b.name === name ? {...b, tuev: monat, tuev_iv: iv} : b);
+  try { CFG = await api("/api/config", {motorraeder: liste}); $("#tuevDlg").close(); renderMoto();
+    toast(gemacht ? `TÜV erledigt – nächster: ${monat.slice(5)}/${monat.slice(0,4)}` : "TÜV gespeichert"); }
+  catch(e){ toast("Nicht gespeichert: " + e.message); }
+}
 window.inspOeffnen = name => {
   const i = (STATE.inspektion || {})[name] || {}, f = $("#inspForm"), km = window.kmVon ? kmVon(name) : null;
   f.reset(); f.dataset.fz = name; $("#inspH").textContent = "🔧 Inspektion – " + name;
@@ -625,7 +647,7 @@ function bikesHtml(){
     const now = new Date(); const termine = evs.filter(e => { const t = e.titel.toLowerCase(); return parseLocal(e.ende) >= now && (t.includes(nm) || (first.length > 2 && t.includes(first))); }).slice(0, 3);
     const km = window.kmVon ? kmVon(b.name) : null, ins = inspInfo(b.name, km);
     return `<div class="bike"><div class="top">🏍️ ${esc(b.name)}<button class="link small" style="margin-left:8px" onclick="belegNeu({art:'tanken',motorrad:'${esc(b.name)}'})" title="Tankbeleg erfassen">⛽ Tanken</button>
-      <span class="pills"><span class="tuev klick" onclick="belegNeu({art:'kilometer',motorrad:'${esc(b.name)}'})" title="${km?`Stand vom ${datumDE(km.datum)} – antippen zum Erfassen`:"Kilometerstand erfassen"}">🔢 ${km?Math.round(km.km).toLocaleString("de-DE")+" km":"km –"}</span><span class="tuev klick ${ins.c}" onclick="inspOeffnen('${esc(b.name)}')" title="Nächste Inspektion – antippen zum Einstellen">${ins.t}</span><span class="tuev ${tv.c}">${tv.t}</span></span></div>${window.tankInfo ? tankInfo(b.name) : ""}
+      <span class="pills"><span class="tuev klick" onclick="belegNeu({art:'kilometer',motorrad:'${esc(b.name)}'})" title="${km?`Stand vom ${datumDE(km.datum)} – antippen zum Erfassen`:"Kilometerstand erfassen"}">🔢 ${km?Math.round(km.km).toLocaleString("de-DE")+" km":"km –"}</span><span class="tuev klick ${ins.c}" onclick="inspOeffnen('${esc(b.name)}')" title="Nächste Inspektion – antippen zum Einstellen">${ins.t}</span><span class="tuev klick ${tv.c}" onclick="tuevOeffnen('${esc(b.name)}')" title="TÜV – antippen zum Einstellen">${tv.t}</span></span></div>${window.tankInfo ? tankInfo(b.name) : ""}
       ${termine.map(e => { const d = parseLocal(e.start); return `<div class="it">📅<span>${esc(e.titel)}</span><span class="small muted" style="flex:0 0 auto;white-space:nowrap">${TAGE[d.getDay()]} ${d.getDate()}.${(d-new Date())>7*864e5 ? (d.getMonth()+1)+"."+(d.getFullYear()!==new Date().getFullYear()?String(d.getFullYear()).slice(2):"") : ""}${e.ganztags?"":" "+hm(d)}</span></div>`; }).join("")}
       ${todos.map(t => `<div class="it"><input type="checkbox" onchange="${t.prio==="regel"?`regelAbhaken('${t.id}')`:`fzAbhaken('${t.id}','${esc(b.name)}')`}"><span>${t.prio==="regel"?"🔁 ":""}${esc(t.titel)}${fzVon(t).length>1 && t.prio!=="regel"?` <span class="small muted">(${fzVon(t).length - (t.fz_erledigt||[]).length} von ${fzVon(t).length} offen)</span>`:""}</span>${partsOf(t.id).some(p=>!p.done)?'<span class="badge open" style="flex:0">Teile fehlen</span>':""}</div>`).join("")}
       ${!todos.length && !termine.length ? '<div class="empty">Nichts offen.</div>' : ""}
@@ -667,7 +689,29 @@ async function loadCalendar(force){
     // mehrtaegige Ganztags-Termine auf alle Tage verteilen
     (j.termine||[]).filter(t=>t.ganztags).forEach(t => { let d = parseLocal(t.start.slice(0,10)); const e = parseLocal(t.ende.slice(0,10)); d.setDate(d.getDate()+1); while (d < e){ (byDay[dkey(d)] ||= []).push(t); d.setDate(d.getDate()+1);} });
     const now = new Date(); let html = "";
-    for (let k = 0; k < 7; k++){
+    const evHtml = (t, tm, past) => `<div class="ev ${past?"past":""} ${t.href?"klick":""}" ${t.href?`onclick="event.stopPropagation();terminBearbeiten(${tReg(t)})" title="Termin ändern"`:""} style="border-left-color:${esc(t.farbe||"#3b82f6")}"><span class="tm">${tm}</span><div><div>${esc(t.titel)}</div>${t.ort?`<div class="o">📍 ${esc(t.ort)}</div>`:""}</div></div>`;
+    /* Heute: die nächsten 24 Stunden als Stundenraster */
+    {
+      const key = dkey(now), ft = {...feiertage(now.getFullYear())}[key], ganz = [];
+      if (ft) ganz.push({titel: (["Heiligabend","Silvester"].includes(ft) ? "🎄 " : "🎉 ") + ft, ganztags:true, farbe:"#dc2626"});
+      GEB.filter(g => g.monat === now.getMonth()+1 && g.tag === now.getDate()).forEach(g => ganz.push({titel:`🎂 ${g.name}` + (g.jahr ? ` (${now.getFullYear()-g.jahr})` : ""), ganztags:true, farbe:"#db2777"}));
+      ganz.push(...(byDay[key]||[]).filter(t => t.ganztags));
+      const start = new Date(now); start.setMinutes(0,0,0);
+      const ende = new Date(start.getTime() + 24*3600e3);
+      const zeit = (j.termine||[]).filter(t => !t.ganztags && parseLocal(t.ende) > now && parseLocal(t.start) < ende).sort((a,b) => a.start.localeCompare(b.start));
+      html += `<div class="wday today"><h3 class="tagneu" onclick="terminAm('${key}')" title="Neuer Termin heute">Nächste 24 Stunden <span class="muted small">ab ${hm(now)}</span><span class="plus">+</span></h3>`;
+      ganz.forEach(t => html += evHtml(t, "ganztägig", false));
+      html += `<div class="stunden">`;
+      for (let s = 0; s < 24; s++){
+        const a = new Date(start.getTime() + s*3600e3), b = new Date(a.getTime() + 3600e3), hk = dkey(a), std = a.getHours();
+        if (s > 0 && std === 0) html += `<div class="std-tag">Morgen, ${a.getDate()}. ${MON[a.getMonth()].slice(0,3)}.</div>`;
+        const drin = zeit.filter(t => { const st = parseLocal(t.start); return s === 0 ? st < b : st >= a && st < b; });
+        html += `<div class="stunde ${s===0?"jetzt":""}" onclick="terminAm('${hk}', ${std})" title="Neuer Termin um ${std} Uhr"><span class="sl">${String(std).padStart(2,"0")}</span><div>${drin.map(t => { const st = parseLocal(t.start), en = parseLocal(t.ende);
+          return evHtml(t, (st < a ? "…" : hm(st)) + (en > st ? "–" + hm(en) : ""), false); }).join("")}</div></div>`;
+      }
+      html += `</div></div>`;
+    }
+    for (let k = 1; k < 7; k++){
       const d = new Date(now.getFullYear(), now.getMonth(), now.getDate()+k), key = dkey(d);
       const ft = {...feiertage(d.getFullYear())}[key];
       const extra = [];
@@ -871,6 +915,10 @@ window.clearBought = () => save(s => { s.teile = s.teile.filter(p => p.done ? s.
 
 /* ---------------- Versionsverlauf ---------------- */
 const VERLAUF = [
+  ["V2.61", "26.12.2026", [
+    "Kalender: heute als Stundenraster für die nächsten 24 Stunden (Klick auf eine Stunde legt dort einen Termin an), danach die Woche wie gewohnt",
+    "Breitbild: To-dos unter Musik/Apps, Blutdruck unter Aktien – der Kalender hat die ganze Spalte",
+    "TÜV direkt in der Fahrzeugkarte einstellen (antippen) statt in den Einstellungen; „TÜV gemacht“ rechnet den nächsten Termin in 2 Jahren aus, Intervall änderbar"]],
   ["V2.60", "26.12.2026", [
     "Motorrad-Check: bei gutem Fahrwetter 🏍️💨 statt des gezeichneten Helms",
     "Fahrzeuge: Kilometerstand erfassen (Foto vom Tacho über „📷 Beleg“ → Kilometerstand oder von Hand), Fahrzeug wird am Stand erkannt",
@@ -1200,7 +1248,7 @@ window.openCfg = () => { pushStatus();
   $("#icsListe").innerHTML = (CFG.ics_kurz||[]).map((l,i) => `${i+1}. ${esc(l)}`).join("<br>");
   $("#icsLoeschen").hidden = !CFG.ics_anzahl;
   f.elements.finanz_url.value = CFG.finanz_url || "";
-  f.elements.motorraeder.value = (CFG.motorraeder||[]).map(b => b.name + (b.tuev ? " " + b.tuev.slice(5)+"/"+b.tuev.slice(0,4) : "")).join("\n");
+  f.elements.motorraeder.value = (CFG.motorraeder||[]).map(b => b.name).join("\n");
   f.elements.aktien.value = (CFG.aktien||[]).map(a => [a.symbol, a.isin, a.name].filter(Boolean).join(" ")).join("\n");
   $("#cfgVer").textContent = CFG.version || "";
   const kal = window.KAL || [];
@@ -1217,7 +1265,11 @@ $("#cfgDlg").addEventListener("close", async () => {
     moto_min_temp: num("moto_min_temp"), moto_max_boe: num("moto_max_boe"), moto_max_regen_prob: num("moto_max_regen_prob"),
     ics_links: f.elements.ics_links.value.trim(), ics_ziel: f.elements.ics_ziel.value, ics_intervall_tage: Number(f.elements.ics_intervall_tage.value),
     termin_kalender: f.elements.termin_kalender.value, finanz_url: f.elements.finanz_url.value.trim(),
-    motorraeder: f.elements.motorraeder.value.split("\n").map(l=>l.trim()).filter(Boolean).map(l => { const m = /^(.*?)\s+(\d{1,2})[\/.](\d{2,4})$/.exec(l); if (!m) return {name:l, tuev:""}; const y = m[3].length===2 ? "20"+m[3] : m[3]; return {name:m[1].trim(), tuev:`${y}-${m[2].padStart(2,"0")}`}; }),
+    motorraeder: f.elements.motorraeder.value.split("\n").map(l=>l.trim()).filter(Boolean).map(l => {
+      const alt = n => (CFG.motorraeder||[]).find(b => b.name === n) || {};
+      const m = /^(.*?)\s+(\d{1,2})[\/.](\d{2,4})$/.exec(l);   // „Name MM/JJJJ“ geht weiterhin
+      if (!m) return {...alt(l), name:l, tuev: alt(l).tuev || ""};
+      const y = m[3].length===2 ? "20"+m[3] : m[3], n = m[1].trim(); return {...alt(n), name:n, tuev:`${y}-${m[2].padStart(2,"0")}`}; }),
     aktien: f.elements.aktien.value.split("\n").map(l => l.trim()).filter(Boolean).map(l => {
       const t = l.split(/\s+/), isIsin = x => /^[A-Za-z]{2}[A-Za-z0-9]{9}[0-9]$/.test(x||"");
       const o = {};
@@ -1245,7 +1297,7 @@ $("#icsJetzt").addEventListener("click", async () => {
   try { const st = await api("/api/alamos/abgleich", {}); CFG.ics_status = st; icsStatusText(); loadCalendar(true); }
   catch(e){ $("#icsStatus").textContent = "⚠ " + e.message; }
 });
-window.terminAm = tag => terminOeffnen(tag);
+window.terminAm = (tag, std) => { terminOeffnen(tag); if (std != null){ const f = $("#terminForm"); f.elements.von.value = String(std).padStart(2,"0")+":00"; f.elements.bis.value = String((std+1)%24).padStart(2,"0")+":00"; } };
 $("#terminNeu").addEventListener("click", () => terminOeffnen());
 const TREG = []; window.tReg = t => { TREG.push(t); return TREG.length - 1; };
 function kalNachAenderung(){
@@ -1438,7 +1490,7 @@ function demoApi(path, body){
   return Promise.reject(new Error("unbekannt"));
 }
 const DEMO_CFG = {ort:"Laßrönne", lat:53.392, lon:10.158, moto_min_temp:10, moto_max_boe:50, moto_max_regen_prob:40, sprit_sorte:"e5", sprit_radius:10, sprit_favoriten:["s5"], motorraeder:[{name:"CF Moto",tuev:"2026-12"},{name:"Z650",tuev:"2026-11"},{name:"Auto Mama",tuev:"2027-06"}],
-  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", radio_zuletzt:[{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"},{name:"NDR 2",url:"https://x.example/ndr2"},{name:"Radio Hamburg",url:"https://x.example/rhh"}], hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-abcd…/cal.ics","…/private-wxyz…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V2.60"};
+  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", radio_zuletzt:[{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"},{name:"NDR 2",url:"https://x.example/ndr2"},{name:"Radio Hamburg",url:"https://x.example/rhh"}], hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-abcd…/cal.ics","…/private-wxyz…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V2.61"};
 let DEMO_STATE = {rev:1, todos:[
   {id:"a1", titel:"Klingel draußen reparieren", prio:"hoch", done:false},
   {id:"a2", titel:"Kameras im Außenbereich montieren", prio:"hoch", done:false},
