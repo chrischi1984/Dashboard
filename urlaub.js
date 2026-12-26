@@ -850,9 +850,24 @@ $("#uCfgBtn").addEventListener("click", window.uEinst);
    Foto → Texterkennung im Browser (Tesseract.js) → prüfen → speichern.
    Tankungen liegen gemeinsam in STATE.tankungen (pro Motorrad), Urlaubs-Ausgaben in u.kosten.
    ===================================================================== */
-const BELEG_ART = {tanken: "⛽ Tanken", unterkunft: "🏨 Unterkunft", faehre: "⛴️ Fähre", maut: "🛣️ Maut", essen: "🍽️ Essen", einkauf: "🛒 Einkauf für alle",
+const BELEG_ART = {tanken: "⛽ Tanken", kilometer: "🔢 Kilometerstand", unterkunft: "🏨 Unterkunft", faehre: "⛴️ Fähre", maut: "🛣️ Maut", essen: "🍽️ Essen", einkauf: "🛒 Einkauf für alle",
   parken: "🅿️ Parken", eintritt: "🎟️ Eintritt", vignette: "🏷️ Vignette", reparatur: "🔧 Reparatur", sonst: "📌 Sonstiges"};
 const T = () => (STATE.tankungen ||= []);
+const KM = () => (STATE.kmstaende ||= []);
+// Letzter bekannter Kilometerstand eines Fahrzeugs (aus km-Fotos und Tankungen)
+function kmVon(bike){
+  const alle = [...KM().filter(x => x.motorrad === bike), ...T().filter(x => x.motorrad === bike && +x.km > 0)];
+  if (!alle.length) return null;
+  return alle.reduce((a, x) => (+x.km > +a.km ? x : a));
+}
+window.kmVon = kmVon;
+// Welches Fahrzeug passt zu einem abgelesenen Stand? Das mit dem nächstkleineren letzten Stand (höchstens 20.000 km Abstand)
+function fahrzeugZuKm(km){
+  let best = null;
+  (CFG.motorraeder || []).forEach(b => { const l = kmVon(b.name); if (!l) return; const d = km - l.km;
+    if (d >= 0 && d <= 20000 && (!best || d < best.d)) best = {name: b.name, d, l}; });
+  return best;
+}
 
 // Verbrauch je Motorrad aus Volltankungen: Liter seit der letzten Volltankung ÷ gefahrene km
 function verbrauchVon(bike){
@@ -867,9 +882,12 @@ function verbrauchVon(bike){
           km: t.length ? t[t.length - 1].km : null, zuletzt: t.length ? t[t.length - 1].datum : null};
 }
 window.tankInfo = bike => {
-  const v = verbrauchVon(bike);
-  if (!v.km && !v.schnitt) return "";
-  return `<div class="small muted" style="margin:2px 0 4px">⛽ ${v.schnitt ? `${fmtL(v.schnitt)} l/100 km (aus ${v.anzahl} Tankung${v.anzahl === 1 ? "" : "en"})` : "Verbrauch nach der 2. Volltankung"}${v.km ? ` · ${Math.round(v.km).toLocaleString("de-DE")} km` : ""}</div>`;
+  const v = verbrauchVon(bike), k = kmVon(bike);
+  if (!v.schnitt && !T().some(x => x.motorrad === bike)) return "";
+  const teile = [];
+  if (v.schnitt) teile.push(`⛽ ${fmtL(v.schnitt)} l/100 km`);
+  else if (T().some(x => x.motorrad === bike)) teile.push("⛽ Verbrauch nach der 2. Volltankung");
+  return `<div class="small muted" style="margin:2px 0 4px">${teile.join(" · ")}</div>`;
 };
 
 /* --- Texterkennung --- */
@@ -891,7 +909,11 @@ function belegAuswerten(text){
   if (l) r.liter = zahl(l[1]);
   const d = /(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{2,4})/.exec(t);
   if (d) { const y = d[3].length === 2 ? "20" + d[3] : d[3]; if (+d[2] <= 12 && +d[1] <= 31) r.datum = `${y}-${pad(+d[2])}-${pad(+d[1])}`; }
-  if (/super|diesel|e10|e5|benzin|kraftstoff|zapfs|liter/i.test(t)) r.art = "tanken";
+  // Kilometerstand vom Tacho: größte 3–6-stellige ganze Zahl, die nicht Teil von Datum/Uhrzeit/Betrag ist
+  const ganz = [...t.replace(/\d{1,2}[.:\/]\d{1,2}([.:\/]\d{2,4})?/g, " ").matchAll(/(?<![\d,.])(\d{1,3}(?:[.\s]\d{3})+|\d{3,6})(?![\d,])/g)].map(m => +m[1].replace(/[.\s]/g, "")).filter(x => x >= 100 && x < 1000000);
+  if (ganz.length) r.km = Math.max(...ganz);
+  if (/\b(odo|km|total)\b/i.test(t) && !r.betrag) r.art = "kilometer";
+  else if (/super|diesel|e10|e5|benzin|kraftstoff|zapfs|liter/i.test(t)) r.art = "tanken";
   else if (/camping|hotel|übernacht|nacht|pension|hostel/i.test(t)) r.art = "unterkunft";
   else if (/ferry|fähre|ferries|traghetto|ferri/i.test(t)) r.art = "faehre";
   else if (/maut|péage|peage|peaje|portagem|toll|pedaggio/i.test(t)) r.art = "maut";
@@ -924,6 +946,16 @@ function bgUrlaubNachDatum(){
   $("#bgAuto").textContent = u ? `↳ automatisch zugeordnet: ${u.ziel} (Belegdatum liegt im Reisezeitraum)` : "↳ Belegdatum liegt in keinem Urlaub – wird als allgemeiner Beleg gespeichert";
   bgUmschalten();
 }
+let bgFzAuto = true;
+function bgKmFahrzeug(){
+  const f = $("#bgForm"), km = zahl(f.kmstand.value), h = $("#bgKmHint");
+  if (!km) { h.textContent = ""; return; }
+  const p = bgFzAuto ? fahrzeugZuKm(km) : null;
+  if (p) { f.fz_km.value = p.name; h.textContent = `↳ passt zu ${p.name} (zuletzt ${Math.round(p.l.km).toLocaleString("de-DE")} km am ${datumJ(p.l.datum)})`; return; }
+  const l = kmVon(f.fz_km.value);
+  h.textContent = l ? (km < l.km ? `⚠ Weniger als der letzte Stand der ${f.fz_km.value} (${Math.round(l.km).toLocaleString("de-DE")} km) – Fahrzeug richtig?` : `zuletzt ${Math.round(l.km).toLocaleString("de-DE")} km am ${datumJ(l.datum)}`)
+                : "Erster Stand für dieses Fahrzeug – bitte das Fahrzeug selbst wählen. Ab dann erkennt das Dashboard es am Kilometerstand.";
+}
 window.belegNeu = (vorgabe = {}) => {
   bgBild = null; bgVorgabe = vorgabe;
   const f = $("#bgForm");
@@ -936,16 +968,19 @@ window.belegNeu = (vorgabe = {}) => {
   f.motorrad.innerHTML = (CFG.motorraeder || []).map(b => `<option>${esc(b.name)}</option>`).join("");
   const u = U().find(x => x.id === f.urlaub.value);
   f.motorrad.value = vorgabe.motorrad || (u && u.motorrad) || (CFG.motorraeder || [])[0]?.name || "";
+  f.fz_km.innerHTML = f.motorrad.innerHTML; f.fz_km.value = vorgabe.motorrad || (CFG.motorraeder || [])[0]?.name || "";
+  bgFzAuto = !vorgabe.motorrad; $("#bgKmHint").textContent = "";
   $("#bgVorschau").innerHTML = ""; $("#bgOcr").textContent = ""; $("#bgAuto").textContent = "";
   if (bgUrlaubAuto) bgUrlaubNachDatum();
   bgUmschalten(); $("#bgDlg").showModal();
 };
 function bgUmschalten(){
-  const f = $("#bgForm"), art = f.art.value, u = U().find(x => x.id === f.urlaub.value);
+  const f = $("#bgForm"), art = f.art.value, km = art === "kilometer", u = km ? null : U().find(x => x.id === f.urlaub.value);
   $("#bgTank").hidden = art !== "tanken";
+  $("#bgKmBox").hidden = !km; $("#bgKmFz").hidden = !km; if (!km) $("#bgKmHint").textContent = ""; $("#bgBetragBox").hidden = km; $("#bgUrlaubBox").hidden = km; $("#bgTextBox").hidden = km;
   $("#bgSammel").hidden = !(art === "tanken" && f.sammel.checked);
   $("#bgLand").hidden = art !== "maut";
-  $("#bgTeilen").hidden = !u || !(u.mitreisende || []).length;
+  $("#bgTeilen").hidden = km || !u || !(u.mitreisende || []).length;
   if (u) {
     const pers = leute(u);
     f.zahler.innerHTML = pers.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
@@ -964,6 +999,12 @@ async function bgFoto(ev){
     const Tess = await tesseract();
     const {data} = await Tess.recognize(bgBild, "deu+eng");
     const r = belegAuswerten(data.text || ""), f = $("#bgForm");
+    if (r.art && !bgVorgabe.art) { f.art.value = r.art; bgUmschalten(); }
+    if (f.art.value === "kilometer") {
+      if (r.km) { f.kmstand.value = r.km; bgKmFahrzeug(); }
+      out.textContent = r.km ? `Erkannt: ${r.km.toLocaleString("de-DE")} km – bitte kurz prüfen.` : "Keinen Kilometerstand erkannt – bitte von Hand eintragen.";
+      return;
+    }
     if (r.betrag) f.betrag.value = r.betrag.toFixed(2);
     if (r.liter) f.liter.value = String(r.liter).replace(".", ",");
     if (r.datum) { f.datum.value = r.datum; bgUrlaubNachDatum(); }
@@ -973,7 +1014,19 @@ async function bgFoto(ev){
 }
 async function bgSpeichern(ev){
   ev.preventDefault();
-  const f = $("#bgForm"), art = f.art.value, betrag = zahl(f.betrag.value) || 0, uId = f.urlaub.value, u = U().find(x => x.id === uId);
+  const f = $("#bgForm"), art = f.art.value, betrag = zahl(f.betrag.value) || 0, uId = art === "kilometer" ? "" : f.urlaub.value, u = U().find(x => x.id === uId);
+  if (art === "kilometer") {
+    const km = Math.round(zahl(f.kmstand.value) || 0), fz = f.fz_km.value;
+    if (!km) return toast("Bitte den Kilometerstand eintragen");
+    if (!fz) return toast("Bitte das Fahrzeug wählen");
+    const l = kmVon(fz);
+    if (l && km < l.km && !confirm(`${km.toLocaleString("de-DE")} km ist weniger als der letzte Stand der ${fz} (${Math.round(l.km).toLocaleString("de-DE")} km).\nTrotzdem speichern?`)) return;
+    let beleg = "";
+    if (bgBild && !DEMO) { try { beleg = (await api("/api/beleg", {bild: bgBild})).id; } catch(e){ return toast("Foto nicht gespeichert: " + e.message); } }
+    save(s => (s.kmstaende ||= []).push({id: uid(), motorrad: fz, km, datum: f.datum.value, beleg}));
+    $("#bgDlg").close();
+    return toast(`🔢 ${fz}: ${km.toLocaleString("de-DE")} km gespeichert`);
+  }
   if (!betrag && art !== "tanken") return toast("Bitte einen Betrag eintragen");
   let beleg = "";
   if (bgBild && !DEMO) { try { beleg = (await api("/api/beleg", {bild: bgBild})).id; } catch(e){ return toast("Foto nicht gespeichert: " + e.message); } }
@@ -1007,9 +1060,12 @@ document.body.insertAdjacentHTML("beforeend", `
   <label class="u-upload" style="margin:0">📷 Beleg fotografieren oder Bild wählen<input type="file" name="foto" accept="image/*" capture="environment" hidden></label>
   <div id="bgVorschau"></div><div class="hint" id="bgOcr"></div>
   <div class="two"><div><label>Art</label><select name="art">${Object.entries(BELEG_ART).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></div>
-    <div><label>Betrag (€)</label><input name="betrag" inputmode="decimal" placeholder="0,00"></div></div>
-  <div class="two"><div><label>Datum</label><input type="date" name="datum"></div><div><label>Wofür / wo (optional)</label><input name="text" placeholder="z. B. Camping Bordeaux"></div></div>
-  <label>Wofür – Urlaub</label><select name="urlaub"></select><div class="hint" id="bgAuto" style="color:#1d4ed8"></div><div class="hint" id="bgUrlaubHint"></div>
+    <div id="bgBetragBox"><label>Betrag (€)</label><input name="betrag" inputmode="decimal" placeholder="0,00"></div>
+    <div id="bgKmBox" hidden><label>Kilometerstand (km)</label><input name="kmstand" inputmode="numeric" placeholder="z. B. 12345"></div></div>
+  <div class="two"><div><label>Datum</label><input type="date" name="datum"></div><div id="bgTextBox"><label>Wofür / wo (optional)</label><input name="text" placeholder="z. B. Camping Bordeaux"></div>
+    <div id="bgKmFz" class="km-only"><label>Fahrzeug</label><select name="fz_km"></select></div></div>
+  <div class="hint" id="bgKmHint" style="color:#1d4ed8"></div>
+  <div id="bgUrlaubBox"><label>Wofür – Urlaub</label><select name="urlaub"></select><div class="hint" id="bgAuto" style="color:#1d4ed8"></div><div class="hint" id="bgUrlaubHint"></div></div>
   <div id="bgTank"><fieldset><legend>⛽ Tanken</legend>
     <div class="three"><div><label>Motorrad</label><select name="motorrad"></select></div><div><label>Liter</label><input name="liter" inputmode="decimal"></div><div><label>Kilometerstand</label><input name="km" inputmode="numeric"></div></div>
     <label class="u-chk"><input type="checkbox" name="voll"> vollgetankt (nötig für den Verbrauch)</label>
@@ -1021,6 +1077,8 @@ document.body.insertAdjacentHTML("beforeend", `
 </div><div class="foot"><button type="button" class="btn ghost" onclick="this.closest('dialog').close()">Abbrechen</button><button class="btn">Speichern</button></div></form></dialog>`);
 $("#bgForm").foto.addEventListener("change", bgFoto);
 ["art", "urlaub", "sammel"].forEach(n => $("#bgForm")[n].addEventListener("change", bgUmschalten));
+$("#bgForm").kmstand.addEventListener("input", bgKmFahrzeug);
+$("#bgForm").fz_km.addEventListener("change", () => { bgFzAuto = false; bgKmFahrzeug(); });
 $("#bgForm").datum.addEventListener("change", bgUrlaubNachDatum);
 $("#bgForm").urlaub.addEventListener("change", () => { bgUrlaubAuto = false; $("#bgAuto").textContent = ""; });
 document.getElementById("btnBeleg")?.addEventListener("click", () => belegNeu());

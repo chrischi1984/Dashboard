@@ -96,6 +96,7 @@ a{color:var(--accent)}
 .bikes-h{font-size:.72em;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);font-weight:600;margin-bottom:-2px}
 .bike{background:var(--tile2);border-radius:10px;padding:8px 10px}
 .bike .top{display:flex;align-items:center;gap:8px;font-weight:700}
+.bike .pills{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}.bike .pills .tuev{margin-left:0}.bike .tuev.klick{cursor:pointer}.bike .tuev.klick:hover{filter:brightness(.95)}
 .bike .tuev{margin-left:auto;font-size:.85em;font-weight:600;border-radius:999px;padding:2px 9px;background:#fff;color:var(--mute)}
 .bike .tuev.faellig{background:#fb923c;color:#fff;box-shadow:0 0 0 2px #fed7aa}.bike .tuev.abgelaufen{background:#dc2626;color:#fff;box-shadow:0 0 0 2px #fecaca}
 .bike .it{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:.92em}
@@ -355,6 +356,12 @@ dialog::backdrop{background:rgba(0,10,40,.55)}
   <div class="dlg"><h3>📜 Versionsverlauf</h3><div id="verListe" style="max-height:65vh;overflow:auto"></div></div>
   <div class="foot"><button class="btn">Schließen</button></div>
 </form></dialog>
+<dialog id="inspDlg"><form method="dialog" id="inspForm"><div class="dlg"><h3 id="inspH">🔧 Inspektion</h3>
+  <div class="hint" id="inspKm"></div>
+  <div class="two"><div><label>Nächste Inspektion bis (Monat)</label><input type="month" name="monat"></div><div><label>oder bei Kilometerstand</label><input name="km" inputmode="numeric" placeholder="z. B. 24000"></div></div>
+  <div class="two"><div><label>Intervall: alle … Monate (optional)</label><input name="iv_monate" inputmode="numeric" placeholder="z. B. 12"></div><div><label>oder alle … km (optional)</label><input name="iv_km" inputmode="numeric" placeholder="z. B. 6000"></div></div>
+  <div class="hint">Fällig ist, was zuerst eintritt. Orange ab dem Monat bzw. 500 km vorher, rot danach. Mit Intervall rechnet „Inspektion erledigt“ die nächste Fälligkeit selbst aus.</div>
+</div><div class="foot"><button type="button" class="btn sec2" style="margin-right:auto" onclick="inspSpeichern(true)">✓ Inspektion erledigt</button><button class="btn sec2" value="cancel" formnovalidate>Abbrechen</button><button type="button" class="btn" onclick="inspSpeichern(false)">Speichern</button></div></form></dialog>
 <dialog id="kalDlg"><div class="dlg">
   <div class="kal-kopf"><button class="btn ghost" id="kalZur" title="Voriger Monat">‹</button><button type="button" class="kal-titel" id="kalTitel" title="Monat und Jahr wählen"></button><button class="btn ghost" id="kalVor" title="Nächster Monat">›</button><button class="btn ghost" id="kalHeute">Heute</button><button class="btn ghost" id="kalNeuLaden" title="Neu vom iPhone-Kalender laden">⟳</button><span style="flex:1"></span><button class="btn" id="kalPlus">+ Termin</button><button class="btn ghost" onclick="kalDlg.close()">Schließen</button></div>
   <div id="kalWahlBox" class="kal-wahl" hidden></div><div id="kalGrid"></div><div id="kalTagListe" style="margin-top:10px"></div>
@@ -491,6 +498,20 @@ function renderWeather(){
 /* ---------------- Motorrad ---------------- */
 const SCHNEE = new Set([71,73,75,77,85,86,56,57,66,67]); // Schnee, Schneeregen/Eisregen
 const SNOW_ICON = '<span style="color:#1d4ed8;font-weight:700">❄︎</span>';
+/* Straße vermutlich feucht? Geschätzt aus Wetterdaten (gemessen wird der Straßenzustand nur an Autobahnen):
+   - Nebel, oder Luft so feucht, dass sich Tau/Nässe niederschlägt (Luftfeuchte ab 90 % und Taupunkt höchstens 2 °C unter der Temperatur)
+   - Regen in den letzten 12 Std., der bei Kälte, hoher Luftfeuchte oder ohne Sonne noch nicht abgetrocknet ist */
+function strasseFeucht(i, t){
+  const h = WX.hourly, rh = h.relative_humidity_2m[i] ?? 0, tp = h.dew_point_2m?.[i];
+  if ([45, 48].includes(h.weather_code[i])) return true;                 // Nebel
+  if (rh >= 90 && (tp == null ? rh >= 95 : t - tp <= 2)) return true;   // Tau / Kondensat
+  let regen12 = 0, zuletzt = 99;
+  for (let k = 1; k <= 12; k++){ const p = h.precipitation[i-k] ?? 0; regen12 += p; if (p >= 0.1 && zuletzt === 99) zuletzt = k; }
+  if (regen12 < 0.3) return false;
+  const trocknetSchnell = t >= 12 && rh < 75 && h.is_day[i];
+  const trocknungStd = trocknetSchnell ? 2 : t >= 8 && rh < 85 ? 4 : 8;  // im Winter bleibt's lange nass
+  return zuletzt <= trocknungStd;
+}
 function motoHour(i){
   const h = WX.hourly, c = CFG;
   if (!h.is_day[i]) return {s:"dark", g:"dunkel"};
@@ -498,10 +519,12 @@ function motoHour(i){
   const wet = (h.precipitation[i-1]??0) + (h.precipitation[i-2]??0) >= 0.3;
   let nass6 = 0; for (let k = 1; k <= 6; k++) nass6 += h.precipitation[i-k] ?? 0;
   if (SCHNEE.has(h.weather_code[i])) return {s:"bad", g:"Schnee"};
-  if (t <= 4 && (nass6 >= 0.1 || (h.relative_humidity_2m[i] ?? 0) >= 95)) return {s:"bad", g:"Glättegefahr"};
+  const feucht = strasseFeucht(i, t);
+  if (t < 5 && (nass6 >= 0.1 || feucht || (h.relative_humidity_2m[i] ?? 0) >= 95)) return {s:"bad", g:"Glättegefahr"};
   if (pr >= 0.2 || pp >= c.moto_max_regen_prob) return {s:"bad", g:"Regen"};
   if (gb > c.moto_max_boe) return {s:"bad", g:"Sturmböen"};
   if (wet) return {s:"ok", g:"Straße nass"};
+  if (feucht) return {s:"ok", g:"Straße feucht"};
   if (gb > c.moto_max_boe - 10 || pp >= c.moto_max_regen_prob/2) return {s:"ok", g: gb > c.moto_max_boe-10 ? "böig" : "Schauerrisiko"};
   return {s:"gut", g:""};
 }
@@ -531,7 +554,7 @@ function renderMoto(){
   if (!WX || !CFG) return;
   const d = WX.daily, ti = d.time.indexOf(dkey(new Date()));
   const today = motoDay(d.time[ti], true);
-  let icon = {gut:'<svg viewBox="0 0 100 100" width="1.45em" height="1.45em" aria-label="Motorradhelm" role="img" style="vertical-align:middle"><defs><linearGradient id="hmv" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#38bdf8"/><stop offset=".55" stop-color="#1e3a8a"/><stop offset="1" stop-color="#0b1d4d"/></linearGradient><linearGradient id="hms" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b82f6"/><stop offset="1" stop-color="#1e40af"/></linearGradient></defs><path d="M8 60C6 33 27 11 54 11c22 0 38 16 40 36l1 11c0 9-3 17-9 23-4 4-10 5-16 5H57c-4 0-6 2-8 5H21c-8 0-13-6-13-14z" fill="url(#hms)"/><path d="M10 52C14 30 32 16 55 15c-6 6-12 16-14 24-1 6-1 11 0 15z" fill="#fff" opacity=".92"/><path d="M12 56c4-18 15-31 30-37" stroke="#dc2626" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M58 62c12 0 24-1 36-3-1 8-4 15-9 21-3 3-8 5-14 5H58c-3 0-5-2-5-5v-12c0-4 2-6 5-6z" fill="#1e3a8a"/><path d="M45 37c15-7 37-6 52 4v15c-11 2-27 3-39 3-8 0-13-5-13-12z" fill="url(#hmv)"/><path d="M54 40c10-3 21-3 31 0" stroke="#e0f2fe" stroke-width="2.5" fill="none" stroke-linecap="round" opacity=".9"/><circle cx="41" cy="50" r="5" fill="#e2e8f0" stroke="#0b1d4d" stroke-width="2.5"/><path d="M72 68l12-1M73 74l10-1" stroke="#93c5fd" stroke-width="2.5" stroke-linecap="round"/><path d="M19 84h30" stroke="#0b1d4d" stroke-width="7" stroke-linecap="round"/></svg>',ok:"🤔",bad:"🙅"}[today.cls];
+  let icon = {gut:'🏍️💨',ok:"🤔",bad:"🙅"}[today.cls];
   const refTemp = today.tmax ?? Math.round(WX.current.temperature_2m);
   const kalt = refTemp < CFG.moto_min_temp;
   if (kalt) icon = '<span style="white-space:nowrap">❄️🥶</span>';
@@ -548,7 +571,7 @@ function renderMoto(){
     days += `<div class="moto-day"><span class="d">${TAGE[dd.getDay()]} ${dd.getDate()}.</span><span class="chip ${m.cls}">${m.schnee ? SNOW_ICON : m.regen ? "🌧️" : m.tmax!=null && m.tmax < CFG.moto_min_temp ? "🥶" : m.cls==="gut"?"👍":m.cls==="ok"?"〰️":"👎"}</span><span>${esc(m.verdict)}</span><span class="muted small" style="margin-left:auto">bis ${m.tmax??"–"}°</span></div>`;
   }
   $("#moto").innerHTML = `<div class="moto-today"><span class="big">${icon}</span><div><div class="muted small">Heute</div><div class="t">${esc(today.verdict)}</div></div>${dunkelHtml}</div>
-    <div class="strip">${strip}</div><div class="small muted">grün = passt · gelb = geht · rot = lieber nicht · grau = dunkel/vorbei</div>
+    <div class="strip">${strip}</div><div class="small muted">grün = passt · gelb = geht (z. B. Straße feucht) · rot = lieber nicht (feucht unter 5 °C = Glätte) · grau = dunkel/vorbei</div>
     <div class="moto-days">${days}</div>${bikesHtml()}`;
 }
 function tuevInfo(s){
@@ -556,6 +579,41 @@ function tuevInfo(s){
   const now = new Date(), diff = (+m[1]-now.getFullYear())*12 + (+m[2]-1-now.getMonth());
   // ab dem 1. des TÜV-Monats gelb-orange, ab dem 1. des Folgemonats rot
   return diff < 0 ? {t:`⚠️ TÜV abgelaufen ${m[2]}/${m[1]}`, c:"abgelaufen"} : diff === 0 ? {t:`TÜV fällig ${m[2]}/${m[1]}`, c:"faellig"} : {t:`TÜV ${m[2]}/${m[1]}`, c:""};
+}
+/* Inspektion: nächste fällig nach Datum ODER Kilometerstand – was zuerst kommt */
+const datumDE = s => s ? s.slice(8,10)+"."+s.slice(5,7)+"."+s.slice(0,4) : "";
+function inspInfo(name, km){
+  const i = (STATE.inspektion || {})[name];
+  if (!i || (!i.monat && !i.km)) return {t:"🔧 Inspektion –", c:""};
+  const teile = [];
+  if (i.monat) teile.push(i.monat.slice(5)+"/"+i.monat.slice(0,4));
+  if (i.km) teile.push(Number(i.km).toLocaleString("de-DE")+" km");
+  const now = new Date(), m = /^(\d{4})-(\d{2})$/.exec(i.monat||"");
+  const diffM = m ? (+m[1]-now.getFullYear())*12 + (+m[2]-1-now.getMonth()) : 99;
+  const rest = i.km && km ? i.km - km.km : null;
+  const c = diffM < 0 || (rest != null && rest <= 0) ? "abgelaufen" : diffM === 0 || (rest != null && rest <= 500) ? "faellig" : "";
+  return {t:(c==="abgelaufen"?"⚠️ ":"🔧 ")+"Inspektion "+teile.join(" oder "), c};
+}
+window.inspOeffnen = name => {
+  const i = (STATE.inspektion || {})[name] || {}, f = $("#inspForm"), km = window.kmVon ? kmVon(name) : null;
+  f.reset(); f.dataset.fz = name; $("#inspH").textContent = "🔧 Inspektion – " + name;
+  f.elements.monat.value = i.monat || ""; f.elements.km.value = i.km || "";
+  f.elements.iv_monate.value = i.iv_monate || ""; f.elements.iv_km.value = i.iv_km || "";
+  $("#inspKm").textContent = km ? `Aktueller Stand: ${Math.round(km.km).toLocaleString("de-DE")} km (${datumDE(km.datum)})` : "Noch kein Kilometerstand erfasst – über 🔢 oder „📷 Beleg“ → Kilometerstand.";
+  $("#inspDlg").showModal();
+};
+function inspSpeichern(erledigt){
+  const f = $("#inspForm"), name = f.dataset.fz, km = window.kmVon ? kmVon(name) : null;
+  const d = {monat: f.elements.monat.value || "", km: parseInt(String(f.elements.km.value).replace(/\D/g,"")) || null,
+             iv_monate: parseInt(f.elements.iv_monate.value) || null, iv_km: parseInt(String(f.elements.iv_km.value).replace(/\D/g,"")) || null};
+  if (erledigt) {
+    if (!d.iv_monate && !d.iv_km) return toast("Für „erledigt“ bitte das Intervall eintragen (Monate und/oder km)");
+    const n = new Date(); if (d.iv_monate) { n.setMonth(n.getMonth() + d.iv_monate); d.monat = n.getFullYear()+"-"+String(n.getMonth()+1).padStart(2,"0"); }
+    if (d.iv_km) { if (!km) return toast("Bitte erst den aktuellen Kilometerstand erfassen"); d.km = Math.round(km.km) + d.iv_km; }
+    d.zuletzt = {datum: dkey(new Date()), km: km ? Math.round(km.km) : null};
+  } else d.zuletzt = ((STATE.inspektion || {})[name] || {}).zuletzt;
+  save(s => { (s.inspektion ||= {})[name] = d; });
+  $("#inspDlg").close(); toast(erledigt ? "Inspektion erledigt – nächste: " + inspInfo(name, km).t.replace(/^\S+ Inspektion /,"") : "Inspektion gespeichert");
 }
 function bikesHtml(){
   const bikes = CFG.motorraeder || []; if (!bikes.length) return "";
@@ -565,7 +623,9 @@ function bikesHtml(){
     const todos = STATE.todos.filter(t => fzVon(t).includes(b.name) && !t.done && !(t.fz_erledigt||[]).includes(b.name) && (t.prio !== "regel" || regelFaellig(t)) && !istKuenftig(t));
     const nm = b.name.toLowerCase(), first = nm.split(/\s+/)[0];
     const now = new Date(); const termine = evs.filter(e => { const t = e.titel.toLowerCase(); return parseLocal(e.ende) >= now && (t.includes(nm) || (first.length > 2 && t.includes(first))); }).slice(0, 3);
-    return `<div class="bike"><div class="top">🏍️ ${esc(b.name)}<button class="link small" style="margin-left:8px" onclick="belegNeu({art:'tanken',motorrad:'${esc(b.name)}'})" title="Tankbeleg erfassen">⛽ Tanken</button><span class="tuev ${tv.c}">${tv.t}</span></div>${window.tankInfo ? tankInfo(b.name) : ""}
+    const km = window.kmVon ? kmVon(b.name) : null, ins = inspInfo(b.name, km);
+    return `<div class="bike"><div class="top">🏍️ ${esc(b.name)}<button class="link small" style="margin-left:8px" onclick="belegNeu({art:'tanken',motorrad:'${esc(b.name)}'})" title="Tankbeleg erfassen">⛽ Tanken</button>
+      <span class="pills"><span class="tuev klick" onclick="belegNeu({art:'kilometer',motorrad:'${esc(b.name)}'})" title="${km?`Stand vom ${datumDE(km.datum)} – antippen zum Erfassen`:"Kilometerstand erfassen"}">🔢 ${km?Math.round(km.km).toLocaleString("de-DE")+" km":"km –"}</span><span class="tuev klick ${ins.c}" onclick="inspOeffnen('${esc(b.name)}')" title="Nächste Inspektion – antippen zum Einstellen">${ins.t}</span><span class="tuev ${tv.c}">${tv.t}</span></span></div>${window.tankInfo ? tankInfo(b.name) : ""}
       ${termine.map(e => { const d = parseLocal(e.start); return `<div class="it">📅<span>${esc(e.titel)}</span><span class="small muted" style="flex:0 0 auto;white-space:nowrap">${TAGE[d.getDay()]} ${d.getDate()}.${(d-new Date())>7*864e5 ? (d.getMonth()+1)+"."+(d.getFullYear()!==new Date().getFullYear()?String(d.getFullYear()).slice(2):"") : ""}${e.ganztags?"":" "+hm(d)}</span></div>`; }).join("")}
       ${todos.map(t => `<div class="it"><input type="checkbox" onchange="${t.prio==="regel"?`regelAbhaken('${t.id}')`:`fzAbhaken('${t.id}','${esc(b.name)}')`}"><span>${t.prio==="regel"?"🔁 ":""}${esc(t.titel)}${fzVon(t).length>1 && t.prio!=="regel"?` <span class="small muted">(${fzVon(t).length - (t.fz_erledigt||[]).length} von ${fzVon(t).length} offen)</span>`:""}</span>${partsOf(t.id).some(p=>!p.done)?'<span class="badge open" style="flex:0">Teile fehlen</span>':""}</div>`).join("")}
       ${!todos.length && !termine.length ? '<div class="empty">Nichts offen.</div>' : ""}
@@ -811,6 +871,11 @@ window.clearBought = () => save(s => { s.teile = s.teile.filter(p => p.done ? s.
 
 /* ---------------- Versionsverlauf ---------------- */
 const VERLAUF = [
+  ["V2.60", "26.12.2026", [
+    "Motorrad-Check: bei gutem Fahrwetter 🏍️💨 statt des gezeichneten Helms",
+    "Fahrzeuge: Kilometerstand erfassen (Foto vom Tacho über „📷 Beleg“ → Kilometerstand oder von Hand), Fahrzeug wird am Stand erkannt",
+    "Fahrzeuge: nächste Inspektion nach Datum oder km (was zuerst kommt) neben dem TÜV, orange kurz vorher, rot wenn überfällig; „Inspektion erledigt“ rechnet die nächste aus",
+    "Motorrad-Check: schätzt, ob die Straße feucht ist (Taupunkt, Luftfeuchte, Nebel, Regen der letzten 12 Std.) – ab 5 °C „geht (Straße feucht)“, darunter „Glättegefahr“"]],
   ["V2.5", "23.12.2026", [
     "Kalender: neue, geänderte und gelöschte Termine erscheinen sofort (und nach ein paar Sekunden nochmal frisch geladen) – vorher bis zu 5 Minuten Verzögerung in der Monatsansicht",
     "Kalender: Knopf ⟳ zum Neuladen in der Monatsansicht; Termine werden höchstens 2 Minuten zwischengespeichert"]],
@@ -1373,7 +1438,7 @@ function demoApi(path, body){
   return Promise.reject(new Error("unbekannt"));
 }
 const DEMO_CFG = {ort:"Laßrönne", lat:53.392, lon:10.158, moto_min_temp:10, moto_max_boe:50, moto_max_regen_prob:40, sprit_sorte:"e5", sprit_radius:10, sprit_favoriten:["s5"], motorraeder:[{name:"CF Moto",tuev:"2026-12"},{name:"Z650",tuev:"2026-11"},{name:"Auto Mama",tuev:"2027-06"}],
-  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", radio_zuletzt:[{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"},{name:"NDR 2",url:"https://x.example/ndr2"},{name:"Radio Hamburg",url:"https://x.example/rhh"}], hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-abcd…/cal.ics","…/private-wxyz…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V2.5"};
+  aktien:[{symbol:"BEI.DE",name:"Beiersdorf"},{symbol:"HAG.DE",name:"Hensoldt"}], radio:{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"}, radio_suche:"ffn 80902000", radio_zuletzt:[{name:"ffn 80902000",url:"https://stream.ffn.de/ffn-80902000/mp3-192"},{name:"NDR 2",url:"https://x.example/ndr2"},{name:"Radio Hamburg",url:"https://x.example/rhh"}], hat_apple_pw:true, ics_anzahl:2, ics_kurz:["…/private-abcd…/cal.ics","…/private-wxyz…/cal.ics"], ics_intervall_tage:7, ics_status:{letzter:null}, apple_id:"beispiel@icloud.com", version:"V2.60"};
 let DEMO_STATE = {rev:1, todos:[
   {id:"a1", titel:"Klingel draußen reparieren", prio:"hoch", done:false},
   {id:"a2", titel:"Kameras im Außenbereich montieren", prio:"hoch", done:false},
@@ -1399,7 +1464,7 @@ function demoWeather(){
       const gust = k===1 ? 55 : 28 + (h%5);
       H.time.push(key+"T"+pad(h)+":00"); H.temperature_2m.push(+t.toFixed(1)); H.apparent_temperature.push(+(t-2).toFixed(1));
       H.precipitation_probability.push(prob); H.precipitation.push(rain); H.weather_code.push(rain?63:(prob>30?3:(h%7===0?2:1)));
-      H.wind_speed_10m.push(gust*0.55); H.wind_gusts_10m.push(gust); H.is_day.push(h>=8&&h<16?1:0); H.relative_humidity_2m.push(78);
+      H.wind_speed_10m.push(gust*0.55); H.wind_gusts_10m.push(gust); H.is_day.push(h>=8&&h<16?1:0); H.relative_humidity_2m.push(78); (H.dew_point_2m ||= []).push(H.temperature_2m[H.temperature_2m.length-1] - 3.5);
       mn=Math.min(mn,t); mx=Math.max(mx,t); ps+=rain; pp=Math.max(pp,prob); gm=Math.max(gm,gust);
     }
     D.time.push(key); D.weather_code.push(ps?63:(pp>30?3:2)); D.temperature_2m_max.push(+mx.toFixed(1)); D.temperature_2m_min.push(+mn.toFixed(1));

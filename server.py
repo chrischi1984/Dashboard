@@ -33,7 +33,7 @@ PORT = int(os.environ.get("PORT", "8090"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 VORRAT_URL = os.environ.get("VORRAT_URL", "http://127.0.0.1:8080")
 BLUTDRUCK_URL = os.environ.get("BLUTDRUCK_URL", "http://127.0.0.1:8000")
-VERSION = "V2.5"
+VERSION = "V2.60"
 UA = "Dashboard-Homeserver/1.0 (privat)"
 
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
@@ -148,7 +148,7 @@ def fetch_weather(cfg):
                    "wind_speed_10m,wind_gusts_10m,wind_direction_10m,precipitation,is_day,"
                    "pressure_msl,cloud_cover",
         "hourly": "temperature_2m,apparent_temperature,precipitation_probability,precipitation,"
-                  "weather_code,wind_speed_10m,wind_gusts_10m,is_day,relative_humidity_2m",
+                  "weather_code,wind_speed_10m,wind_gusts_10m,is_day,relative_humidity_2m,dew_point_2m",
         "daily": "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,"
                  "precipitation_sum,precipitation_probability_max,wind_gusts_10m_max,uv_index_max",
     }
